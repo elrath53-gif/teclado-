@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.vitrokey.keyboard.offline.VitroKeySettingsActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:imeSubtypeLocale="es_ES" android:imeSubtypeMode="keyboard" android:label="Español" />
+    <subtype android:imeSubtypeLocale="en_US" android:imeSubtypeMode="keyboard" android:label="English" />
+    <subtype android:imeSubtypeLocale="zh_CN" android:imeSubtypeMode="keyboard" android:label="简体中文" />
+    <subtype android:imeSubtypeLocale="zh_TW" android:imeSubtypeMode="keyboard" android:label="繁體中文 (台灣)" />
+    <subtype android:imeSubtypeLocale="ja_JP" android:imeSubtypeMode="keyboard" android:label="日本語" />
+    <subtype android:imeSubtypeLocale="ko_KR" android:imeSubtypeMode="keyboard" android:label="한국어" />
+    <subtype android:imeSubtypeLocale="th_TH" android:imeSubtypeMode="keyboard" android:label="ภาษาไทย" />
+</input-method>

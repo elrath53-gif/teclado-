@@ -273,30 +273,33 @@ export const AndroidExportSection: React.FC<AndroidExportSectionProps> = ({ conf
             <ol className="space-y-4 text-xs leading-relaxed text-zinc-300">
               <li className="space-y-1">
                 <p className="font-semibold text-zinc-100">
-                  01. Descarga o comparte el ZIP completo
+                  01. Guarda en GitHub o descarga el ZIP
                 </p>
                 <p className="text-zinc-400">
-                  Pulsa <span className="font-mono text-zinc-200">Descargar ZIP GitHub</span> y
-                  descomprime la carpeta con todos los archivos y la ruta{' '}
-                  <span className="font-mono text-zinc-200">.github/workflows</span>.
+                  Si guardas el proyecto en GitHub desde aquí, la carpeta{' '}
+                  <span className="font-mono text-zinc-200">android/</span> y{' '}
+                  <span className="font-mono text-zinc-200">.github/workflows/build-apk.yml</span>{' '}
+                  ya se incluyen directo; o usa{' '}
+                  <span className="font-mono text-zinc-200">Descargar ZIP GitHub</span> para subirlo
+                  a un repo nuevo.
                 </p>
               </li>
               <li className="space-y-1">
                 <p className="font-semibold text-zinc-100">
-                  02. Súbelo a tu repositorio en GitHub
+                  02. Ejecuta o revisa Actions en GitHub
                 </p>
                 <p className="text-zinc-400">
-                  Crea un repositorio nuevo en GitHub y sube la carpeta descomprimida desde la web o
-                  con <span className="font-mono text-zinc-200">git push</span>.
+                  Al guardar los cambios en GitHub, entra a la pestaña{' '}
+                  <span className="font-mono text-zinc-200">Actions</span> y verás el flujo{' '}
+                  <span className="font-mono text-zinc-200">Compilar VitroKey APK Offline</span>.
                 </p>
               </li>
               <li className="space-y-1">
                 <p className="font-semibold text-zinc-100">
-                  03. Descarga el APK desde Actions
+                  03. Descarga el APK compilado
                 </p>
                 <p className="text-zinc-400">
-                  En tu repositorio entra a <span className="font-mono text-zinc-200">Actions</span>{' '}
-                  y descarga el artefacto{' '}
+                  Al terminar en verde, abre la ejecución en Actions y descarga{' '}
                   <span className="font-mono text-zinc-200">VitroKey-Teclado-Transparente-APK</span>
                   .
                 </p>
@@ -306,8 +309,8 @@ export const AndroidExportSection: React.FC<AndroidExportSectionProps> = ({ conf
                   04. Instala y activa el teclado
                 </p>
                 <p className="text-zinc-400">
-                  Instala el APK en tu Android, actívalo en Teclado en pantalla y aparecerá solo el
-                  teclado en todas tus apps y navegadores.
+                  Instala el APK, abre VitroKey para activarlo una vez en Ajustes del teléfono y
+                  aparecerá solo cuando escribas.
                 </p>
               </li>
             </ol>
