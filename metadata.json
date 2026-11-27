@@ -1,0 +1,6 @@
+{
+  "name": "VitroKey — Bocetos de Teclado Móvil Transparente",
+  "description": "Estudio de bocetos y prototipo interactivo para un teclado móvil transparente con iluminación brillante, espectro tornasol, efectos dinámicos y respuesta háptica táctil.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
