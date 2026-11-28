@@ -209,10 +209,10 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
 
             SectionLabel("Temas mágicos y luz transparente")
             val themeCards = listOf(
-                Triple("Magia Arcana", "magia-arcana", "arcane-rune") to listOf("magic-runes", "aurora", "spark", "trail"),
-                Triple("Cristal Luz Pura", "luz-cristal-pura", "pure-lumen") to listOf("caustic-glass", "ripple", "prism-wave", "trail"),
-                Triple("Naturaleza Mágica", "naturaleza-magica", "nature-dew") to listOf("enchanted-spores", "fireflies", "aurora", "ripple"),
-                Triple("Cosmos Nebulosa", "cosmos-nebulosa", "cosmos-nebula") to listOf("cosmos-nebula", "starfield", "orbit", "trail")
+                Triple("Magia Arcana", "magia-arcana", "arcane-rune") to setOf("magic-runes", "aurora", "spark", "trail"),
+                Triple("Cristal Luz Pura", "luz-cristal-pura", "pure-lumen") to setOf("caustic-glass", "ripple", "prism-wave", "trail"),
+                Triple("Naturaleza Mágica", "naturaleza-magica", "nature-dew") to setOf("enchanted-spores", "fireflies", "aurora", "ripple"),
+                Triple("Cosmos Nebulosa", "cosmos-nebulosa", "cosmos-nebula") to setOf("cosmos-nebula", "starfield", "orbit", "trail")
             )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 themeCards.chunked(2).forEach { pair ->

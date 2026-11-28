@@ -545,7 +545,7 @@ fun VitroKeyFloatingDeck(
     val suggestions = remember(config.languageId, config.koDialect, currentToken, prevWord, isPasswordSecure, koActiveSeq) {
         if (isPasswordSecure) emptyList()
         else {
-            val queryTok = if ((config.languageId == "ko" || config.languageId == "zh-cn") && koActiveSeq?.synthesized == true) {
+            val queryTok = if (config.languageId in listOf("ko", "zh-cn", "zh-tw") && koActiveSeq?.synthesized == true) {
                 koActiveSeq.rawJamoSeq
             } else currentToken
             VitroKeyLanguages.getSuggestions(config.languageId, queryTok, prevWord, config.koDialect)
