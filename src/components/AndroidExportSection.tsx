@@ -122,7 +122,7 @@ export const AndroidExportSection: React.FC<AndroidExportSectionProps> = ({ conf
             <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
               El ZIP exportado ahora incluye una app nativa completa para Android con{' '}
               <strong className="font-medium text-zinc-200">pantalla de ajustes dentro del teléfono</strong>{' '}
-              (paletas, formas, 16 teclas, interruptores FX, 7 idiomas, tamaño y vibración) y el
+              (24 paletas, 24 diseños de tecla, 20 FX con interruptores, 7 idiomas, altura/ancho/posición, modo una mano y gestos Gboard) y el
               servicio del sistema que{' '}
               <strong className="font-medium text-zinc-200">aparece solo al escribir</strong> en
               Galería, WhatsApp, Chrome o juegos, exactamente como Gboard.
@@ -189,8 +189,8 @@ export const AndroidExportSection: React.FC<AndroidExportSectionProps> = ({ conf
               7 idiomas, Canvas GPU e interruptores
             </div>
             <p className="text-xs leading-relaxed text-zinc-400">
-              Incluye <span className="font-mono text-zinc-300">VitroKeyFxCanvas</span>, compositor
-              coreano Hangul, 16 estilos de tecla y compilación automática de APK en GitHub.
+              Incluye <span className="font-mono text-zinc-300">VitroKeyFxCanvas</span>, escritura deslizando (Glide),
+              deslizar ⌫ para borrar palabras, portapapeles fijable, dictado por voz y 24 estilos compilables en GitHub.
             </p>
           </div>
         </div>

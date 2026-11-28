@@ -29,7 +29,7 @@ export const SketchGallery: React.FC<SketchGalleryProps> = ({
               className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-50"
               style={{ textWrap: 'balance' }}
             >
-              Cuatro direcciones visuales de cristal, luz y tacto
+              Ocho direcciones de cristal, magia, naturaleza, cosmos y luz
             </h2>
             <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
               Alterna entre las visualizaciones de concepto y los planos vectoriales de cada

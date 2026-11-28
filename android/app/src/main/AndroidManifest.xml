@@ -24,6 +24,31 @@
             </intent-filter>
         </activity>
 
+        <!-- Lanzador nativo de dictado por voz (usa el reconocedor de voz del sistema sin permisos de red) -->
+        <activity
+            android:name=".VitroKeyVoiceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Selector nativo de fotos locales para compartir desde el panel de medios del teclado -->
+        <activity
+            android:name=".VitroKeyMediaActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Proveedor seguro local para exportar y compartir dibujos neón PNG -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Servicio IME nativo: aparece automáticamente SOLO cuando escribes en Galería, WhatsApp, Chrome o juegos -->
         <service
             android:name=".VitroKeyImeService"

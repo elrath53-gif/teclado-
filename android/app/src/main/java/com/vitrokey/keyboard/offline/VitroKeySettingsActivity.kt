@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -74,7 +75,7 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
         VitroKeySettingsStore.save(context, next)
     }
 
-    val accentColors = remember(cfg.paletteId) { cfg.resolveColors() }
+    val accentColors = remember(cfg.paletteId, cfg.useCustomColor, cfg.customAccentHex) { cfg.resolveColors() }
     val primaryAccent = accentColors.first()
 
     Column(
@@ -93,7 +94,7 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Actívalo una vez y cierra esta pantalla. VitroKey aparecerá automáticamente solo cuando escribas en Galería, WhatsApp, Chrome o cualquier aplicación.",
+            text = "Actívalo una vez y cierra esta app. VitroKey aparecerá automáticamente solo cuando escribas en Galería, WhatsApp, Chrome o juegos.",
             color = Color(0xFFA1A1AA),
             fontSize = 13.sp,
             lineHeight = 18.sp
@@ -110,8 +111,8 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
         ) {
             Text(
                 text = if (isImeSelected) "Estado: Teclado VitroKey activo en todo Android"
-                       else if (isImeEnabled) "Estado: Habilitado — falta elegirlo como teclado actual"
-                       else "Estado: Falta activar VitroKey en Teclado en pantalla",
+                else if (isImeEnabled) "Estado: Habilitado — falta elegirlo como teclado actual"
+                else "Estado: Falta activar VitroKey en Teclado en pantalla",
                 color = if (isImeSelected) Color(0xFF34D399) else Color(0xFF38BDF8),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
@@ -141,6 +142,13 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
                 }
             }
 
+            ToggleRow("Ocultar barra de números", !cfg.showNumberRow) { hide ->
+                update(cfg.copy(showNumberRow = !hide))
+            }
+            ToggleRow("Modo solo teclado limpio (oculta herramientas tras ⊞)", !cfg.showTopStrip) { solo ->
+                update(cfg.copy(showTopStrip = !solo))
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -150,7 +158,7 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 if (testText.isEmpty()) {
-                    Text("Toca aquí para probar tu teclado VitroKey en vivo...", color = Color(0xFF71717A), fontSize = 13.sp)
+                    Text("Toca aquí para probar deslizar (Glide), borrar palabras y predicción...", color = Color(0xFF71717A), fontSize = 13.sp)
                 }
                 BasicTextField(
                     value = testText,
@@ -162,7 +170,7 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
             }
         }
 
-        val tabNames = listOf("Forma y Teclas", "Luces e Interruptores", "Transparencia y Tamaño", "Idioma y Háptica")
+        val tabNames = listOf("Temas y 28 Teclas", "24 Luces y Texturas", "Lugar y Transparencia", "Idiomas y Gestos Gboard")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -199,28 +207,104 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
             )
             ChipGrid(forms, cfg.keyboardForm) { update(cfg.copy(keyboardForm = it)) }
 
-            SectionLabel("Estilo de tecla (16 modos)")
+            SectionLabel("Temas mágicos y luz transparente")
+            val themeCards = listOf(
+                Triple("Magia Arcana", "magia-arcana", "arcane-rune") to listOf("magic-runes", "aurora", "spark", "trail"),
+                Triple("Cristal Luz Pura", "luz-cristal-pura", "pure-lumen") to listOf("caustic-glass", "ripple", "prism-wave", "trail"),
+                Triple("Naturaleza Mágica", "naturaleza-magica", "nature-dew") to listOf("enchanted-spores", "fireflies", "aurora", "ripple"),
+                Triple("Cosmos Nebulosa", "cosmos-nebulosa", "cosmos-nebula") to listOf("cosmos-nebula", "starfield", "orbit", "trail")
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                themeCards.chunked(2).forEach { pair ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        pair.forEach { (meta, fx) ->
+                            val (label, palId, shapeId) = meta
+                            val active = cfg.paletteId == palId && cfg.keyShape == shapeId
+                            val pal = VitroKeyThemeConfig.palettes.find { it.id == palId }
+                            val c0 = Color(pal?.colorLongs?.firstOrNull() ?: 0xFFFFFFFFL)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) Color(0xFF1E293B) else Color(0xFF111218))
+                                    .border(1.dp, if (active) c0 else Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        update(
+                                            cfg.copy(
+                                                paletteId = palId,
+                                                keyShape = shapeId,
+                                                activeEffects = fx,
+                                                useCustomColor = false,
+                                                keyOpacityAlpha = if (shapeId == "pure-lumen") 0.08f else 0.15f,
+                                                fxAmbientLight = true,
+                                                fxGlowHalos = true,
+                                                fxSpecularGloss = true
+                                            )
+                                        )
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                            ) {
+                                Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+
+            SectionLabel("Estilo de tecla (28 diseños)")
             val shapes = listOf(
-                "bevel" to "Bisel Cristal",
+                "bevel" to "Prisma Biselado",
+                "wireframe" to "Borde Micro-LED",
+                "pillow" to "Ópalo Almohada",
+                "faceted" to "Cristal Facetado",
+                "capsule" to "Cápsula Flotante",
+                "monolith" to "Monolito Recto",
+                "droplet" to "Gota Líquida",
+                "neon-ring" to "Doble Anillo Neón",
+                "cut-crystal" to "Corte Diamante",
+                "suspended" to "Placa Suspendida",
+                "silk" to "Seda Translúcida",
+                "mirror" to "Espejo Dicróico",
                 "l-line" to "Línea en L",
-                "neon-line" to "Línea Neón",
+                "neon-line" to "Línea Neón Pura",
                 "neon-glass" to "Neón Cristal",
-                "prism-hex" to "Prisma 3D",
-                "capsule" to "Cápsula",
-                "droplet" to "Gota",
-                "wireframe" to "Contorno Puro",
-                "floating-pill" to "Píldora",
-                "neon-ring" to "Doble Neón",
-                "cut-crystal" to "Diamante",
-                "mirror" to "Espejo",
-                "suspended" to "Suspendida",
-                "faceted" to "Facetada",
-                "squircle" to "Squircle",
-                "square-cut" to "Geométrica"
+                "prism-hex" to "Prisma Octagonal",
+                "holo-grid" to "Rejilla Holo",
+                "frosted-ice" to "Hielo Polar",
+                "laser-edge" to "Borde Láser",
+                "plasma-core" to "Núcleo Plasma",
+                "aurora-veil" to "Velo Aurora",
+                "cyber-chamfer" to "Chaflán Cyber",
+                "liquid-chrome" to "Cromo Líquido",
+                "pixel-neon" to "Píxel Neón",
+                "arcane-rune" to "Runa Arcana",
+                "nature-dew" to "Rocío Mágico",
+                "cosmos-nebula" to "Nebulosa Astral",
+                "pure-lumen" to "Luz Cristalina"
             )
             ChipGrid(shapes, cfg.keyShape) { update(cfg.copy(keyShape = it)) }
 
-            SectionLabel("Paleta de color tornasol")
+            SectionLabel("Color personalizado o 28 paletas tornasol")
+            ToggleRow("Usar color principal propio", cfg.useCustomColor) { update(cfg.copy(useCustomColor = it)) }
+            if (cfg.useCustomColor) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VitroKeyThemeConfig.customSwatches.forEach { hex ->
+                        val active = cfg.customAccentHex == hex
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(hex))
+                                .border(if (active) 2.5.dp else 1.dp, if (active) Color.White else Color.Transparent, CircleShape)
+                                .clickable { update(cfg.copy(customAccentHex = hex)) }
+                        )
+                    }
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VitroKeyThemeConfig.palettes.forEach { pal ->
                     val active = cfg.paletteId == pal.id
@@ -230,7 +314,7 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (active) Color(0xFF1F2430) else Color(0xFF111218))
                             .border(1.dp, if (active) Color(pal.colorLongs.first()) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                            .clickable { update(cfg.copy(paletteId = pal.id)) }
+                            .clickable { update(cfg.copy(paletteId = pal.id, useCustomColor = false)) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -249,15 +333,35 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
         }
 
         if (tab == 1) {
-            SectionLabel("Interruptores independientes")
+            SectionLabel("Modo de iluminación y degradado")
+            ChipGrid(
+                listOf(
+                    "normal" to "Normal",
+                    "intense-neon" to "Neón Intenso",
+                    "soft-pastel" to "Pastel Suave",
+                    "disco-rgb" to "Disco RGB"
+                ),
+                cfg.lightBlendMode
+            ) { update(cfg.copy(lightBlendMode = it)) }
+
+            ChipGrid(
+                listOf(
+                    "diagonal" to "Diagonal",
+                    "horizontal" to "Horizontal",
+                    "vertical" to "Vertical",
+                    "radial" to "Radial"
+                ),
+                cfg.gradientDirection
+            ) { update(cfg.copy(gradientDirection = it)) }
+
+            SectionLabel("9 interruptores independientes")
             ToggleRow("Luces ambientales en movimiento", cfg.fxAmbientLight) { update(cfg.copy(fxAmbientLight = it)) }
+            ToggleRow("Rotación tornasol de bordes", cfg.fxIridescentMotion) { update(cfg.copy(fxIridescentMotion = it)) }
             ToggleRow("Ondas al pulsar", "ripple" in cfg.activeEffects) { on ->
-                val next = if (on) cfg.activeEffects + "ripple" else cfg.activeEffects - "ripple"
-                update(cfg.copy(activeEffects = next))
+                update(cfg.copy(activeEffects = if (on) cfg.activeEffects + "ripple" else cfg.activeEffects - "ripple"))
             }
-            ToggleRow("Rastro estelar", "trail" in cfg.activeEffects) { on ->
-                val next = if (on) cfg.activeEffects + "trail" else cfg.activeEffects - "trail"
-                update(cfg.copy(activeEffects = next))
+            ToggleRow("Rastro estelar al escribir", "trail" in cfg.activeEffects) { on ->
+                update(cfg.copy(activeEffects = if (on) cfg.activeEffects + "trail" else cfg.activeEffects - "trail"))
             }
             ToggleRow("Destello bajo cada tecla", cfg.fxTapBloom) { update(cfg.copy(fxTapBloom = it)) }
             ToggleRow("Chispas y partículas", cfg.fxKeySparks) { update(cfg.copy(fxKeySparks = it)) }
@@ -265,24 +369,51 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
             ToggleRow("Brillo especular de cristal", cfg.fxSpecularGloss) { update(cfg.copy(fxSpecularGloss = it)) }
             ToggleRow("Rebote táctil al pulsar", cfg.fxTapPop) { update(cfg.copy(fxTapPop = it)) }
 
-            SectionLabel("Efectos dinámicos combinables")
+            SectionLabel("24 efectos y texturas de luz combinables")
             val fxList = listOf(
-                "kaleidoscope" to "Caleidoscopio",
-                "aurora" to "Aurora boreal",
-                "lightning" to "Relámpagos",
-                "wave" to "Ola horizontal",
-                "breathe" to "Respiración",
-                "prism" to "Prisma"
+                "kaleidoscope" to "Caleidoscopio tornasol",
+                "ripple" to "Onda expansiva",
+                "rain" to "Lluvia de fotones",
+                "trail" to "Rastro prismático",
+                "aurora" to "Respiración aurora",
+                "spark" to "Destello estelar",
+                "pulse" to "Latido neón",
+                "scanner" to "Escáner láser",
+                "fireflies" to "Luciérnagas de luz",
+                "orbit" to "Órbita prismática",
+                "lightning" to "Chispa eléctrica",
+                "cold-fire" to "Fuego frío ascendente",
+                "starfield" to "Lluvia estelar",
+                "heartbeat" to "Onda cardíaca ECG",
+                "vortex" to "Vórtice espiral",
+                "confetti" to "Diamantes prisma",
+                "equalizer" to "Ecualizador neón",
+                "warp" to "Salto hiperespacial",
+                "halo-orbit" to "Órbita doble",
+                "prism-wave" to "Onda sinusoidal",
+                "magic-runes" to "Textura runas arcanas",
+                "enchanted-spores" to "Esporas bosque mágico",
+                "cosmos-nebula" to "Polvo cósmico nebulosa",
+                "caustic-glass" to "Cáusticas luz transparente"
             )
             fxList.forEach { (id, label) ->
                 ToggleRow(label, id in cfg.activeEffects) { on ->
-                    val next = if (on) cfg.activeEffects + id else cfg.activeEffects - id
-                    update(cfg.copy(activeEffects = next))
+                    update(cfg.copy(activeEffects = if (on) cfg.activeEffects + id else cfg.activeEffects - id))
                 }
             }
 
-            SliderRow("Brillo de luces", (cfg.lightBrightness * 100).roundToInt(), 20f..100f, "%") {
+            SectionLabel("Control de luces, brillo y velocidad")
+            SliderRow("Brillo de luces", (cfg.lightBrightness * 100).roundToInt(), 20f..120f, "%") {
                 update(cfg.copy(lightBrightness = it / 100f))
+            }
+            SliderRow("Saturación de color", (cfg.colorIntensity * 100).roundToInt(), 20f..120f, "%") {
+                update(cfg.copy(colorIntensity = it / 100f))
+            }
+            SliderRow("Radio de halo neón", cfg.glowRadiusDp.roundToInt(), 0f..40f, " dp") {
+                update(cfg.copy(glowRadiusDp = it))
+            }
+            SliderRow("Velocidad de efectos", cfg.fxSpeed.roundToInt(), 1f..12f, "x") {
+                update(cfg.copy(fxSpeed = it))
             }
             SliderRow("Chispas por tecla", cfg.sparkCount, 0f..10f, "") {
                 update(cfg.copy(sparkCount = it.roundToInt()))
@@ -290,23 +421,59 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
         }
 
         if (tab == 2) {
-            SectionLabel("Transparencia y elementos visibles")
-            ToggleRow("Teclas flotantes sin fondo", cfg.floatingMode) { update(cfg.copy(floatingMode = it)) }
-            ToggleRow("Fusión con la app detrás", cfg.blendWithBackground) { update(cfg.copy(blendWithBackground = it)) }
-            ToggleRow("Renderizado GPU ultra rápido", cfg.ultraFastGpu) { update(cfg.copy(ultraFastGpu = it)) }
-            ToggleRow("Mostrar barra superior / ajustes", cfg.showTopStrip) { update(cfg.copy(showTopStrip = it)) }
-            ToggleRow("Mostrar fila de números", cfg.showNumberRow) { update(cfg.copy(showNumberRow = it)) }
-            ToggleRow("Sugerencias de palabras", cfg.showSuggestions) { update(cfg.copy(showSuggestions = it)) }
-            ToggleRow("Burbuja de letra al tocar", cfg.showKeyPopup) { update(cfg.copy(showKeyPopup = it)) }
-
-            SliderRow("Opacidad de tecla", (cfg.keyOpacityAlpha * 100).roundToInt(), 0f..65f, "%") {
-                update(cfg.copy(keyOpacityAlpha = it / 100f))
+            SectionLabel("Tamaño, Altura, Ancho y Lugar en pantalla")
+            val sizes = listOf(
+                "xs" to "XS Compacto",
+                "sm" to "SM Ágil",
+                "md" to "MD Estándar",
+                "lg" to "LG Amplio",
+                "xl" to "XL Grande"
+            )
+            ChipGrid(sizes, cfg.keyboardSize) { s ->
+                val (h, w) = when (s) {
+                    "xs" -> 34f to 0.88f
+                    "sm" -> 38f to 0.94f
+                    "lg" -> 48f to 1.00f
+                    "xl" -> 53f to 1.00f
+                    else -> 43f to 1.00f
+                }
+                update(cfg.copy(keyboardSize = s, keyHeightDp = h, keyboardWidthFraction = w))
             }
+
+            ChipGrid(
+                listOf("left" to "Alinear Izquierda", "center" to "Alinear Centro", "right" to "Alinear Derecha"),
+                cfg.keyboardAlign
+            ) { update(cfg.copy(keyboardAlign = it)) }
+
+            val hands = listOf(
+                "off" to "Ancho completo",
+                "left" to "Una mano (Izquierda)",
+                "right" to "Una mano (Derecha)"
+            )
+            ChipGrid(hands, cfg.oneHandedMode) { update(cfg.copy(oneHandedMode = it)) }
+
             SliderRow("Altura de tecla", cfg.keyHeightDp.roundToInt(), 32f..56f, " dp") {
                 update(cfg.copy(keyHeightDp = it))
             }
             SliderRow("Ancho del teclado", (cfg.keyboardWidthFraction * 100).roundToInt(), 76f..100f, "%") {
                 update(cfg.copy(keyboardWidthFraction = it / 100f))
+            }
+            SliderRow("Posición vertical (Lugar)", cfg.keyboardBottomOffsetDp.roundToInt(), 0f..72f, " dp") {
+                update(cfg.copy(keyboardBottomOffsetDp = it))
+            }
+
+            SectionLabel("Transparencia y elementos visibles")
+            ToggleRow("Teclas flotantes sin fondo", cfg.floatingMode) { update(cfg.copy(floatingMode = it)) }
+            ToggleRow("Fusión con la app detrás", cfg.blendWithBackground) { update(cfg.copy(blendWithBackground = it)) }
+            ToggleRow("Renderizado GPU ultra rápido", cfg.ultraFastGpu) { update(cfg.copy(ultraFastGpu = it)) }
+            ToggleRow("Mostrar barra de herramientas superior", cfg.showTopStrip) { update(cfg.copy(showTopStrip = it)) }
+            ToggleRow("Mostrar fila de números", cfg.showNumberRow) { update(cfg.copy(showNumberRow = it)) }
+
+            SliderRow("Opacidad de tecla", (cfg.keyOpacityAlpha * 100).roundToInt(), 0f..65f, "%") {
+                update(cfg.copy(keyOpacityAlpha = it / 100f))
+            }
+            SliderRow("Separación entre teclas", cfg.keyGapDp.roundToInt(), 2f..10f, " dp") {
+                update(cfg.copy(keyGapDp = it))
             }
             SliderRow("Grosor de borde neón", cfg.borderWidthDp.roundToInt(), 1f..4f, " dp") {
                 update(cfg.copy(borderWidthDp = it))
@@ -317,10 +484,24 @@ fun VitroKeySettingsScreen(resumeCounter: Int) {
         }
 
         if (tab == 3) {
-            SectionLabel("Idioma predeterminado (7 idiomas)")
+            SectionLabel("Idioma predeterminado (7 idiomas offline)")
             ChipGrid(VitroKeyLanguages.all.map { it.id to it.name }, cfg.languageId) {
                 update(cfg.copy(languageId = it))
             }
+
+            SectionLabel("Dialecto coreano (integrado offline)")
+            ChipGrid(VitroKeyLanguages.koDialects, cfg.koDialect) {
+                update(cfg.copy(languageId = "ko", koDialect = it))
+            }
+
+            SectionLabel("Gestos y escritura inteligente estilo Gboard")
+            ToggleRow("Escritura deslizando el dedo (Glide Typing)", cfg.glideTyping) { update(cfg.copy(glideTyping = it)) }
+            ToggleRow("Deslizar ⌫ hacia la izquierda borra palabras", cfg.swipeDeleteWords) { update(cfg.copy(swipeDeleteWords = it)) }
+            ToggleRow("Pistas 1-0 en Q-P al ocultar fila numérica", cfg.showNumberHints) { update(cfg.copy(showNumberHints = it)) }
+            ToggleRow("Sugerencias predictivas en tiempo real", cfg.showSuggestions) { update(cfg.copy(showSuggestions = it)) }
+            ToggleRow("Auto-mayúscula al iniciar oración", cfg.autoCapitalize) { update(cfg.copy(autoCapitalize = it)) }
+            ToggleRow("Doble espacio inserta punto (. )", cfg.doubleSpacePeriod) { update(cfg.copy(doubleSpacePeriod = it)) }
+            ToggleRow("Burbuja de letra al tocar", cfg.showKeyPopup) { update(cfg.copy(showKeyPopup = it)) }
 
             SectionLabel("Vibración táctil local")
             ToggleRow("Vibración al teclear", cfg.vibrationEnabled) { update(cfg.copy(vibrationEnabled = it)) }

@@ -1,6 +1,14 @@
-import { LanguageId } from '../data/languages';
+import { KoreanDialectId, LanguageId } from '../data/languages';
 
-export type SketchId = 'prisma' | 'borde' | 'opalo' | 'aurora';
+export type SketchId =
+  | 'prisma'
+  | 'borde'
+  | 'opalo'
+  | 'aurora'
+  | 'magia'
+  | 'naturaleza'
+  | 'cosmos'
+  | 'cristal-luz';
 
 export type KeyShapeId =
   | 'bevel'
@@ -18,7 +26,19 @@ export type KeyShapeId =
   | 'l-line'
   | 'neon-line'
   | 'neon-glass'
-  | 'prism-hex';
+  | 'prism-hex'
+  | 'holo-grid'
+  | 'frosted-ice'
+  | 'laser-edge'
+  | 'plasma-core'
+  | 'aurora-veil'
+  | 'cyber-chamfer'
+  | 'liquid-chrome'
+  | 'pixel-neon'
+  | 'arcane-rune'
+  | 'nature-dew'
+  | 'cosmos-nebula'
+  | 'pure-lumen';
 
 export type KeyboardFormId = 'standard' | 'floating-deck' | 'split' | 'arc' | 'compact-pill';
 
@@ -40,7 +60,19 @@ export type IridescentPaletteId =
   | 'oceano-bio'
   | 'arcoiris-total'
   | 'neon-cristal-cian'
-  | 'tornasol-hielo';
+  | 'tornasol-hielo'
+  | 'cyber-sakura'
+  | 'quantum-teal'
+  | 'inferno-glass'
+  | 'galaxy-indigo'
+  | 'bioluminescent'
+  | 'holo-peach'
+  | 'vaporwave-99'
+  | 'obsidian-gold'
+  | 'magia-arcana'
+  | 'naturaleza-magica'
+  | 'cosmos-nebulosa'
+  | 'luz-cristal-pura';
 
 export type DynamicEffectId =
   | 'kaleidoscope'
@@ -54,7 +86,19 @@ export type DynamicEffectId =
   | 'fireflies'
   | 'orbit'
   | 'lightning'
-  | 'cold-fire';
+  | 'cold-fire'
+  | 'starfield'
+  | 'heartbeat'
+  | 'vortex'
+  | 'confetti'
+  | 'equalizer'
+  | 'warp'
+  | 'halo-orbit'
+  | 'prism-wave'
+  | 'magic-runes'
+  | 'enchanted-spores'
+  | 'cosmos-nebula'
+  | 'caustic-glass';
 
 export type HapticProfileId = 'soft' | 'mechanical' | 'double' | 'crystal';
 
@@ -63,11 +107,15 @@ export type WallpaperId =
   | 'navegador'
   | 'redes'
   | 'nocturno'
+  | 'bosque-magico'
+  | 'cosmos-profundo'
   | 'atardecer'
   | 'editorial'
   | 'malla';
 
 export type OneHandedMode = 'off' | 'left' | 'right';
+export type LightBlendMode = 'normal' | 'intense-neon' | 'soft-pastel' | 'disco-rgb';
+export type GradientDirection = 'diagonal' | 'horizontal' | 'vertical' | 'radial';
 
 export interface KeyboardConfig {
   sketchId: SketchId;
@@ -76,14 +124,19 @@ export interface KeyboardConfig {
   keyboardSize: KeyboardSizeId;
   keyHeightPx: number; // 32 to 56 (px)
   keyboardWidthPct: number; // 76 to 100 (%)
+  keyboardBottomOffsetPx: number; // 0 to 72 (px) - vertical screen position
+  keyboardAlign: 'left' | 'center' | 'right'; // horizontal position
   paletteId: IridescentPaletteId;
   customAccentHex: string;
   useCustomColor: boolean;
+  lightBlendMode: LightBlendMode;
+  gradientDirection: GradientDirection;
   effectId: DynamicEffectId;
   activeEffects: DynamicEffectId[];
   hapticId: HapticProfileId;
   wallpaperId: WallpaperId;
   languageId: LanguageId;
+  koDialect: KoreanDialectId;
   // Granular optics, transparency, light & physics sliders
   keyOpacity: number; // 0 to 65 (%)
   glassBlur: number; // 0 to 28 (px)
@@ -113,10 +166,16 @@ export interface KeyboardConfig {
   levitateIdle: boolean;
   vibrationEnabled: boolean;
   soundEnabled: boolean;
+  // Gboard ergonomics, hidden clean mode & gestures
   showNumberRow: boolean;
+  showNumberHints: boolean;
   showTopStrip: boolean;
   showKeyPopup: boolean;
   showSuggestions: boolean;
+  autoCapitalize: boolean;
+  doubleSpacePeriod: boolean;
+  glideTyping: boolean;
+  swipeDeleteWords: boolean;
   oneHandedMode: OneHandedMode;
 }
 
@@ -228,6 +287,18 @@ export const KEY_SHAPES: KeyShapeOption[] = [
   { id: 'neon-line', name: 'Línea Neón Pura', defaultRadius: 4, note: 'Filamento láser horizontal' },
   { id: 'neon-glass', name: 'Neón Cristal Transparente', defaultRadius: 12, note: 'Plasma neón ultraclaro' },
   { id: 'prism-hex', name: 'Prisma Octagonal 3D', defaultRadius: 6, note: 'Bisel octogonal tallado' },
+  { id: 'holo-grid', name: 'Rejilla Holográfica', defaultRadius: 9, note: 'Micro-retícula futurista' },
+  { id: 'frosted-ice', name: 'Hielo Polar 3D', defaultRadius: 14, note: 'Escarcha gruesa cristalina' },
+  { id: 'laser-edge', name: 'Borde Láser Dual', defaultRadius: 8, note: 'Filo dual superior e inferior' },
+  { id: 'plasma-core', name: 'Núcleo Plasma Vivo', defaultRadius: 15, note: 'Centro radiante concentrado' },
+  { id: 'aurora-veil', name: 'Velo Aurora', defaultRadius: 12, note: 'Bruma nacarada multicolor' },
+  { id: 'cyber-chamfer', name: 'Chaflán Cyber', defaultRadius: 6, note: 'Esquinas diagonales recortadas' },
+  { id: 'liquid-chrome', name: 'Cromo Líquido', defaultRadius: 11, note: 'Brillo especular metálico' },
+  { id: 'pixel-neon', name: 'Píxel Neón', defaultRadius: 3, note: 'Doble marco digital retro' },
+  { id: 'arcane-rune', name: 'Magia Arcana', defaultRadius: 12, note: 'Runas místicas y aura astral' },
+  { id: 'nature-dew', name: 'Rocío Mágico', defaultRadius: 17, note: 'Gota botánica bioluminiscente' },
+  { id: 'cosmos-nebula', name: 'Cristal Nebulosa', defaultRadius: 10, note: 'Polvo estelar y halo galáctico' },
+  { id: 'pure-lumen', name: 'Luz Transparente', defaultRadius: 13, note: 'Vidrio puro con refracción de luz' },
 ];
 
 export const IRIDESCENT_PALETTES: IridescentPalette[] = [
@@ -359,6 +430,102 @@ export const IRIDESCENT_PALETTES: IridescentPalette[] = [
     glowColor: 'rgba(103, 232, 249, 0.85)',
     secondaryGlow: 'rgba(240, 171, 252, 0.75)',
   },
+  {
+    id: 'cyber-sakura',
+    name: 'Sakura Cyber',
+    subtitle: 'Rosa neón, cristal blanco, cian y violeta',
+    colors: ['#FF5CA8', '#FFF1F7', '#22D3EE', '#A855F7'],
+    glowColor: 'rgba(255, 92, 168, 0.88)',
+    secondaryGlow: 'rgba(34, 211, 238, 0.76)',
+  },
+  {
+    id: 'quantum-teal',
+    name: 'Turquesa Cuántico',
+    subtitle: 'Menta neón, azul glaciar, amatista y perla',
+    colors: ['#14B8A6', '#5EEAD4', '#818CF8', '#E0F2FE'],
+    glowColor: 'rgba(20, 184, 166, 0.88)',
+    secondaryGlow: 'rgba(129, 140, 248, 0.75)',
+  },
+  {
+    id: 'inferno-glass',
+    name: 'Vidrio Ígneo',
+    subtitle: 'Carmesí, ámbar fuego, oro blanco y fucsia',
+    colors: ['#EF4444', '#F97316', '#FEF08A', '#EC4899'],
+    glowColor: 'rgba(249, 115, 22, 0.88)',
+    secondaryGlow: 'rgba(239, 68, 68, 0.78)',
+  },
+  {
+    id: 'galaxy-indigo',
+    name: 'Índigo Galaxia',
+    subtitle: 'Azul abisal, índigo, fucsia y estrella cian',
+    colors: ['#4F46E5', '#8B5CF6', '#EC4899', '#38BDF8'],
+    glowColor: 'rgba(139, 92, 246, 0.88)',
+    secondaryGlow: 'rgba(56, 189, 248, 0.76)',
+  },
+  {
+    id: 'bioluminescent',
+    name: 'Bioluminiscente',
+    subtitle: 'Verde fosfo, cian profundo y azul neón',
+    colors: ['#22C55E', '#00F5D4', '#0EA5E9', '#A3E635'],
+    glowColor: 'rgba(0, 245, 212, 0.88)',
+    secondaryGlow: 'rgba(163, 230, 53, 0.78)',
+  },
+  {
+    id: 'holo-peach',
+    name: 'Durazno Tornasol',
+    subtitle: 'Coral cálido, perla rosa, oro y lavanda',
+    colors: ['#FB7185', '#FDBA74', '#FDE68A', '#C084FC'],
+    glowColor: 'rgba(253, 186, 116, 0.85)',
+    secondaryGlow: 'rgba(251, 113, 133, 0.75)',
+  },
+  {
+    id: 'vaporwave-99',
+    name: 'Vaporwave 99',
+    subtitle: 'Magenta neón, cian láser, amarillo y púrpura',
+    colors: ['#FF00A8', '#00F0FF', '#FFEE00', '#7C3AED'],
+    glowColor: 'rgba(255, 0, 168, 0.9)',
+    secondaryGlow: 'rgba(0, 240, 255, 0.8)',
+  },
+  {
+    id: 'obsidian-gold',
+    name: 'Obsidiana Oro',
+    subtitle: 'Oro puro, ámbar, champán y azul diamante',
+    colors: ['#FACC15', '#F59E0B', '#FEF9C3', '#38BDF8'],
+    glowColor: 'rgba(250, 204, 21, 0.88)',
+    secondaryGlow: 'rgba(56, 189, 248, 0.72)',
+  },
+  {
+    id: 'magia-arcana',
+    name: 'Magia Arcana',
+    subtitle: 'Amatista hechizo, oro astral, turquesa y rosa hada',
+    colors: ['#C084FC', '#FACC15', '#2DD4BF', '#F472B6'],
+    glowColor: 'rgba(192, 132, 252, 0.9)',
+    secondaryGlow: 'rgba(250, 204, 21, 0.78)',
+  },
+  {
+    id: 'naturaleza-magica',
+    name: 'Naturaleza Mágica',
+    subtitle: 'Esmeralda bosque, brote neón, rocío cian y luciérnaga',
+    colors: ['#34D399', '#A3E635', '#22D3EE', '#FDE047'],
+    glowColor: 'rgba(52, 211, 153, 0.88)',
+    secondaryGlow: 'rgba(253, 224, 71, 0.75)',
+  },
+  {
+    id: 'cosmos-nebulosa',
+    name: 'Cosmos Nebulosa',
+    subtitle: 'Índigo profundo, supernova magenta, cian astral y estrella',
+    colors: ['#6366F1', '#E879F9', '#38BDF8', '#F8FAFC'],
+    glowColor: 'rgba(232, 121, 249, 0.9)',
+    secondaryGlow: 'rgba(56, 189, 248, 0.8)',
+  },
+  {
+    id: 'luz-cristal-pura',
+    name: 'Luz Cristal Pura',
+    subtitle: 'Luz blanca transparente, prisma hielo, menta y nácar',
+    colors: ['#FFFFFF', '#E0F2FE', '#CCFBF1', '#FAE8FF'],
+    glowColor: 'rgba(255, 255, 255, 0.88)',
+    secondaryGlow: 'rgba(224, 242, 254, 0.78)',
+  },
 ];
 
 export const DYNAMIC_EFFECTS: DynamicEffectOption[] = [
@@ -421,6 +588,66 @@ export const DYNAMIC_EFFECTS: DynamicEffectOption[] = [
     id: 'cold-fire',
     name: 'Fuego frío ascendente',
     description: 'Llamaradas suaves de color subiendo desde el espacio hacia arriba.',
+  },
+  {
+    id: 'starfield',
+    name: 'Lluvia estelar',
+    description: 'Micro-estrellas fugaces viajando en diagonal detrás del cristal.',
+  },
+  {
+    id: 'heartbeat',
+    name: 'Onda cardíaca',
+    description: 'Pulso de electrocardiograma neón cruzando horizontalmente al teclear.',
+  },
+  {
+    id: 'vortex',
+    name: 'Vórtice espiral',
+    description: 'Brazos de luz girando suavemente desde el centro del teclado.',
+  },
+  {
+    id: 'confetti',
+    name: 'Diamantes prisma',
+    description: 'Micro-rombos iridiscentes flotando y cayendo tras el cristal.',
+  },
+  {
+    id: 'equalizer',
+    name: 'Ecualizador neón',
+    description: 'Barras espectrales dinámicas bailando bajo las teclas.',
+  },
+  {
+    id: 'warp',
+    name: 'Salto hiperespacial',
+    description: 'Haces de velocidad radial proyectados hacia afuera del centro.',
+  },
+  {
+    id: 'halo-orbit',
+    name: 'Órbita doble',
+    description: 'Dos satélites tornasol recorriendo el perímetro en sentido opuesto.',
+  },
+  {
+    id: 'prism-wave',
+    name: 'Onda sinusoidal',
+    description: 'Cresta fluida de espectro arcoíris ondulando por todo el panel.',
+  },
+  {
+    id: 'magic-runes',
+    name: 'Textura Magia Arcana',
+    description: 'Aros de runas geométricas y chispas áureas girando bajo las teclas.',
+  },
+  {
+    id: 'enchanted-spores',
+    name: 'Textura Naturaleza Mágica',
+    description: 'Esporas bioluminiscentes y destellos de bosque encantado flotando.',
+  },
+  {
+    id: 'cosmos-nebula',
+    name: 'Textura Cosmos Nebulosa',
+    description: 'Velos de nebulosa espacial, constelaciones y estrellas fugaces en vivo.',
+  },
+  {
+    id: 'caustic-glass',
+    name: 'Textura Luz Transparente',
+    description: 'Cáusticas de luz líquida y reflejos transparentes sobre vidrio puro.',
   },
 ];
 
@@ -493,6 +720,20 @@ export const PHONE_WALLPAPERS: PhoneWallpaper[] = [
       'radial-gradient(circle at 20% 20%, rgba(0, 229, 255, 0.24), transparent 50%), radial-gradient(circle at 80% 75%, rgba(255, 60, 172, 0.24), transparent 55%), linear-gradient(160deg, #06080E 0%, #101528 55%, #08090F 100%)',
   },
   {
+    id: 'bosque-magico',
+    name: 'Bosque Mágico',
+    isLight: false,
+    backgroundStyle:
+      'radial-gradient(circle at 25% 22%, rgba(52, 211, 153, 0.28), transparent 46%), radial-gradient(circle at 80% 70%, rgba(250, 204, 21, 0.22), transparent 48%), linear-gradient(165deg, #041712 0%, #0A2920 50%, #071318 100%)',
+  },
+  {
+    id: 'cosmos-profundo',
+    name: 'Cosmos Nebulosa',
+    isLight: false,
+    backgroundStyle:
+      'radial-gradient(circle at 72% 24%, rgba(232, 121, 249, 0.30), transparent 48%), radial-gradient(circle at 24% 72%, rgba(56, 189, 248, 0.28), transparent 52%), linear-gradient(160deg, #050514 0%, #170B2E 52%, #090D1F 100%)',
+  },
+  {
     id: 'atardecer',
     name: 'Degradado Atardecer',
     isLight: false,
@@ -504,7 +745,7 @@ export const PHONE_WALLPAPERS: PhoneWallpaper[] = [
     name: 'Malla Óptica',
     isLight: false,
     backgroundStyle:
-      'linear-gradient(rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.07) 1px, transparent 1px), radial-gradient(circle at 50% 60%, rgba(0, 229, 255, 0.2), transparent 60%), #0B0F17',
+      'linear-gradient(rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.07) 1px, transparent 1px), radial-gradient(circle at 50% 60%, rgba(0, 229, 255, 0.2), transparent 60%), linear-gradient(#0B0F17, #0B0F17)',
   },
   {
     id: 'editorial',
@@ -676,6 +917,169 @@ export const SKETCH_PRESETS: SketchPreset[] = [
       hapticIntensity: 84,
     },
   },
+  {
+    id: 'magia',
+    indexLabel: 'Tema 05',
+    name: 'Magia Arcana',
+    subtitle: 'Runas místicas translúcidas con chispas doradas',
+    description:
+      'Estilo encantado con halos amatista y círculos rúnicos que giran suavemente al escribir, liberando destellos dorados tras cada tecla.',
+    materialNote: 'Cuarzo místico claro (11% opacidad) con doble destello astral.',
+    opticsNote: 'Textura Magia Arcana combinada con chispas estelares.',
+    hapticNote: 'Resorte Cristal · 190 Hz preciso y ligero.',
+    imageAlt: 'Plano vectorial de teclado estilo Magia Arcana con runas luminosas',
+    keyShape: 'arcane-rune',
+    specs: {
+      transparency: '89%',
+      refraction: '1.61 nD',
+      frequency: '190 Hz',
+      latency: '11 ms',
+    },
+    defaultConfig: {
+      keyShape: 'arcane-rune',
+      paletteId: 'magia-arcana',
+      effectId: 'magic-runes',
+      activeEffects: ['magic-runes', 'spark', 'ripple'],
+      hapticId: 'crystal',
+      wallpaperId: 'cosmos-profundo',
+      keyOpacity: 11,
+      glassBlur: 9,
+      borderThickness: 1.5,
+      specularHighlight: 54,
+      keyGap: 6,
+      cornerRadius: 12,
+      lightBrightness: 96,
+      colorIntensity: 92,
+      glowRadius: 22,
+      iridescentSpeed: 6,
+      sparkCount: 8,
+      pressDepth: 91,
+      reboundMs: 115,
+      hapticIntensity: 80,
+    },
+  },
+  {
+    id: 'cristal-luz',
+    indexLabel: 'Tema 06',
+    name: 'Cristal Luz Pura',
+    subtitle: 'Transparente con luces y refracción cáustica',
+    description:
+      'Transparencia cristalina extrema (4% de velo) atravesada por cáusticas de luz blanca y haces prismáticos que dejan ver íntegro cualquier fondo.',
+    materialNote: 'Vidrio puro sin tinte oscuro (4% opacidad) y brillo especular alto.',
+    opticsNote: 'Textura Luz Transparente con cáusticas acuáticas y destellos blancos.',
+    hapticNote: 'Nítido Mecánico · 145 Hz claro sobre cristal.',
+    imageAlt: 'Plano vectorial de teclado transparente con luces cáusticas puras',
+    keyShape: 'pure-lumen',
+    specs: {
+      transparency: '96%',
+      refraction: '1.46 nD',
+      frequency: '145 Hz',
+      latency: '8 ms',
+    },
+    defaultConfig: {
+      keyShape: 'pure-lumen',
+      paletteId: 'luz-cristal-pura',
+      effectId: 'caustic-glass',
+      activeEffects: ['caustic-glass', 'ripple'],
+      hapticId: 'mechanical',
+      keyOpacity: 4,
+      glassBlur: 5,
+      borderThickness: 1.3,
+      specularHighlight: 78,
+      keyGap: 6,
+      cornerRadius: 13,
+      lightBrightness: 100,
+      colorIntensity: 78,
+      glowRadius: 20,
+      iridescentSpeed: 5,
+      sparkCount: 6,
+      pressDepth: 92,
+      reboundMs: 105,
+      hapticIntensity: 76,
+    },
+  },
+  {
+    id: 'naturaleza',
+    indexLabel: 'Tema 07',
+    name: 'Naturaleza Mágica',
+    subtitle: 'Rocío botánico transparente y esporas de luz',
+    description:
+      'Gotas cristalinas de bosque encantado con reflejos esmeralda, rocío turquesa y esporas bioluminiscentes flotando detrás del teclado.',
+    materialNote: 'Gota orgánica (12% opacidad) con contorno suave de rocío vivo.',
+    opticsNote: 'Textura Naturaleza Mágica con luciérnagas y esporas brillantes.',
+    hapticNote: 'Suave Burbuja · 65 Hz fluido y orgánico.',
+    imageAlt: 'Plano vectorial de teclado estilo Naturaleza Mágica bioluminiscente',
+    keyShape: 'nature-dew',
+    specs: {
+      transparency: '88%',
+      refraction: '1.50 nD',
+      frequency: '65 Hz',
+      latency: '14 ms',
+    },
+    defaultConfig: {
+      keyShape: 'nature-dew',
+      paletteId: 'naturaleza-magica',
+      effectId: 'enchanted-spores',
+      activeEffects: ['enchanted-spores', 'fireflies', 'ripple'],
+      hapticId: 'soft',
+      wallpaperId: 'bosque-magico',
+      keyOpacity: 12,
+      glassBlur: 11,
+      borderThickness: 1.4,
+      specularHighlight: 58,
+      keyGap: 6,
+      cornerRadius: 17,
+      lightBrightness: 94,
+      colorIntensity: 90,
+      glowRadius: 20,
+      iridescentSpeed: 5,
+      sparkCount: 7,
+      pressDepth: 93,
+      reboundMs: 145,
+      hapticIntensity: 72,
+    },
+  },
+  {
+    id: 'cosmos',
+    indexLabel: 'Tema 08',
+    name: 'Cosmos Nebulosa',
+    subtitle: 'Galaxia profunda, estrellas fugaces y polvo estelar',
+    description:
+      'Teclas espaciales transparentes con brillo de nebulosa violeta-cian, constelaciones vivas y estelas estelares al deslizar el dedo.',
+    materialNote: 'Cristal espacial (13% velo) con destello supernova en bordes.',
+    opticsNote: 'Textura Cosmos Nebulosa con lluvia estelar y rastro prismático.',
+    hapticNote: 'Pulso Doble · 110 Hz cósmico de precisión.',
+    imageAlt: 'Plano vectorial de teclado estilo Cosmos Nebulosa galáctico',
+    keyShape: 'cosmos-nebula',
+    specs: {
+      transparency: '87%',
+      refraction: '1.66 nD',
+      frequency: '110 Hz',
+      latency: '18 ms',
+    },
+    defaultConfig: {
+      keyShape: 'cosmos-nebula',
+      paletteId: 'cosmos-nebulosa',
+      effectId: 'cosmos-nebula',
+      activeEffects: ['cosmos-nebula', 'starfield', 'trail'],
+      hapticId: 'double',
+      wallpaperId: 'cosmos-profundo',
+      keyOpacity: 13,
+      glassBlur: 10,
+      borderThickness: 1.5,
+      specularHighlight: 62,
+      keyGap: 6,
+      cornerRadius: 10,
+      lightBrightness: 98,
+      colorIntensity: 95,
+      glowRadius: 24,
+      iridescentSpeed: 7,
+      sparkCount: 9,
+      pressDepth: 90,
+      reboundMs: 110,
+      hapticIntensity: 84,
+    },
+  },
 ];
 
 export const DEFAULT_CONFIG: KeyboardConfig = {
@@ -685,14 +1089,19 @@ export const DEFAULT_CONFIG: KeyboardConfig = {
   keyboardSize: 'md',
   keyHeightPx: 43,
   keyboardWidthPct: 100,
+  keyboardBottomOffsetPx: 0,
+  keyboardAlign: 'center',
   paletteId: 'prisma-clasico',
   customAccentHex: '#00E5FF',
   useCustomColor: false,
+  lightBlendMode: 'normal',
+  gradientDirection: 'diagonal',
   effectId: 'kaleidoscope',
   activeEffects: ['kaleidoscope', 'ripple'],
   hapticId: 'crystal',
   wallpaperId: 'whatsapp',
   languageId: 'es',
+  koDialect: 'all',
   keyOpacity: 16,
   glassBlur: 10,
   borderThickness: 1.4,
@@ -721,8 +1130,13 @@ export const DEFAULT_CONFIG: KeyboardConfig = {
   vibrationEnabled: true,
   soundEnabled: true,
   showNumberRow: true,
+  showNumberHints: true,
   showTopStrip: true,
   showKeyPopup: true,
   showSuggestions: true,
+  autoCapitalize: true,
+  doubleSpacePeriod: true,
+  glideTyping: true,
+  swipeDeleteWords: true,
   oneHandedMode: 'off',
 };

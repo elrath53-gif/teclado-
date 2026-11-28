@@ -9,10 +9,15 @@ import {
   CornerDownLeft,
   Delete,
   Globe,
+  GripHorizontal,
   Hash,
+  Image as ImageIcon,
   LayoutGrid,
   Maximize2,
   Mic,
+  PenTool,
+  Pin,
+  Plus,
   RotateCcw,
   Shuffle,
   Smile,
@@ -20,20 +25,23 @@ import {
   Space,
   Sparkles,
   Trash2,
+  Upload,
   Vibrate,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { KeyboardFxCanvas, FxPulseEvent } from './KeyboardFxCanvas';
+import { KeyboardFxCanvas, FxPulseEvent, GlideTrailPoint } from './KeyboardFxCanvas';
 import {
   DYNAMIC_EFFECTS,
+  GradientDirection,
   HAPTIC_PROFILES,
   IRIDESCENT_PALETTES,
   KEY_SHAPES,
   KEYBOARD_FORMS,
   KEYBOARD_SIZES,
   KeyboardConfig,
+  LightBlendMode,
   OneHandedMode,
   PHONE_WALLPAPERS,
   SKETCH_PRESETS,
@@ -41,16 +49,28 @@ import {
 } from '../types/keyboard';
 import {
   EMOJI_GROUPS,
-  getSpanishSuggestions,
+  KAOMOJI_DRAWINGS,
   SPANISH_ACCENTS,
+  SPANISH_VOCAB,
 } from '../data/spanishDictionary';
 import {
   composeKoreanInput,
   getLanguageRows,
-  getMultilingualSuggestions,
+  KOREAN_DIALECTS,
+  matchGlideWord,
   RawKeyDef,
   SUPPORTED_LANGUAGES,
+  transformJapaneseDakuten,
 } from '../data/languages';
+import {
+  applyChineseLiveSequenceKey,
+  applyKoreanLiveSequenceKey,
+  applySequenceSuggestion,
+  getSequencePredictions,
+  KoreanLiveSeqState,
+  stepBackChineseLiveSequence,
+  stepBackKoreanLiveSequence,
+} from '../utils/predictionEngine';
 import { triggerTactileFeedback } from '../utils/haptics';
 
 interface PhoneKeyboardLabProps {
@@ -126,9 +146,12 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
   const [typedText, setTypedText] = useState(
     'Teclado transparente seguro, flotante y multilingüe.'
   );
+  const [cursorPos, setCursorPos] = useState<number | null>(null);
   const [isShift, setIsShift] = useState(false);
   const [isSymbolMode, setIsSymbolMode] = useState(false);
   const [drawer, setDrawer] = useState<KeyboardDrawer>('keys');
+  const [emojiTab, setEmojiTab] = useState<'emojis' | 'drawings' | 'canvas' | 'photos'>('emojis');
+  const [attachedMediaUrl, setAttachedMediaUrl] = useState<string | null>(null);
   const [toolbarExpanded, setToolbarExpanded] = useState(false);
   const [isListeningVoice, setIsListeningVoice] = useState(false);
   const [clipboardItems, setClipboardItems] = useState<string[]>([
@@ -136,6 +159,11 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
     '100% offline sin permisos de red',
     'こんにちは · 안녕하세요 · 你好 · สวัสดี',
   ]);
+  const [pinnedClips, setPinnedClips] = useState<string[]>([
+    '100% offline sin permisos de red',
+  ]);
+  const [cleanQuickMenuOpen, setCleanQuickMenuOpen] = useState(false);
+  const [glidePreviewWord, setGlidePreviewWord] = useState<string | null>(null);
   const [savedPresets, setSavedPresets] = useState<SavedPresetItem[]>(() => {
     try {
       const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -159,6 +187,38 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
   } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const spaceDragStartXRef = useRef<number | null>(null);
+  const spaceDragMovedRef = useRef(false);
+  const lastSpaceTapRef = useRef<number>(0);
+  const backspaceDelayRef = useRef<number | null>(null);
+  const backspaceIntervalRef = useRef<number | null>(null);
+  const backspaceSwipeRef = useRef<{
+    active: boolean;
+    startX: number;
+    lastStepX: number;
+    wordMode: boolean;
+  } | null>(null);
+  const drawCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isDrawingRef = useRef(false);
+  const lastDrawPointRef = useRef<{ x: number; y: number } | null>(null);
+
+  const keyboardDeckRef = useRef<HTMLDivElement | null>(null);
+  const keyElementsRef = useRef<Map<string, { el: HTMLElement; key: KeyDef; rowIndex: number }>>(
+    new Map()
+  );
+  const glidePointsRef = useRef<GlideTrailPoint[]>([]);
+  const glideSessionRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    chars: string[];
+    lastKeyId: string;
+  } | null>(null);
+  const quickModifierRef = useRef<'shift' | 'mode' | null>(null);
+  const floatingDragRef = useRef<{
+    startY: number;
+    startOffset: number;
+  } | null>(null);
 
   const [activeKeyId, setActiveKeyId] = useState<string | null>(null);
   const [sparksByKey, setSparksByKey] = useState<Record<string, SparkParticle[]>>({});
@@ -227,10 +287,31 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
     [config.languageId, isSymbolMode, isShift, config.showNumberRow]
   );
 
+  const typedTextRef = useRef(typedText);
+  typedTextRef.current = typedText;
+  const [koLiveSeq, setKoLiveSeq] = useState<KoreanLiveSeqState | null>(null);
+  const koLiveSeqRef = useRef<KoreanLiveSeqState | null>(null);
+  const updateKoLiveSeq = useCallback((next: KoreanLiveSeqState | null) => {
+    koLiveSeqRef.current = next;
+    setKoLiveSeq(next);
+  }, []);
+
+  useEffect(() => {
+    setIsShift(false);
+    setIsSymbolMode(false);
+    updateKoLiveSeq(null);
+  }, [config.languageId, updateKoLiveSeq]);
+
   const suggestions = useMemo(() => {
-    const esSug = getSpanishSuggestions(typedText);
-    return getMultilingualSuggestions(config.languageId, typedText, esSug);
-  }, [config.languageId, typedText]);
+    if (
+      (config.languageId === 'ko' || config.languageId === 'zh-cn') &&
+      koLiveSeq?.synthesized &&
+      typedText.endsWith(koLiveSeq.rendered)
+    ) {
+      return getSequencePredictions(config.languageId, koLiveSeq.rawJamoSeq, config.koDialect, 6);
+    }
+    return getSequencePredictions(config.languageId, typedText, config.koDialect, 6);
+  }, [config.koDialect, config.languageId, koLiveSeq, typedText]);
 
   // GPU Canvas handles continuous 60/120fps light shaders without React re-renders.
   // We only clear the transient tap highlight after reboundMs.
@@ -241,6 +322,19 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
       longPressTimerRef.current = null;
     }
   };
+
+  const stopBackspaceRepeat = useCallback(() => {
+    if (backspaceDelayRef.current !== null) {
+      window.clearTimeout(backspaceDelayRef.current);
+      backspaceDelayRef.current = null;
+    }
+    if (backspaceIntervalRef.current !== null) {
+      window.clearInterval(backspaceIntervalRef.current);
+      backspaceIntervalRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopBackspaceRepeat(), [stopBackspaceRepeat]);
 
   const spawnKeySparks = useCallback(
     (keyId: string) => {
@@ -318,11 +412,113 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
     ]
   );
 
+  const performDeleteChars = useCallback(
+    (count = 1) => {
+      const prev = typedTextRef.current;
+      const pos = cursorPos === null ? prev.length : Math.min(cursorPos, prev.length);
+      if (pos <= 0) {
+        updateKoLiveSeq(null);
+        return;
+      }
+      const before = prev.slice(0, pos);
+      const after = prev.slice(pos);
+
+      if (
+        count === 1 &&
+        (config.languageId === 'ko' || config.languageId === 'zh-cn' || config.languageId === 'zh-tw') &&
+        koLiveSeqRef.current?.synthesized
+      ) {
+        const step =
+          config.languageId === 'ko'
+            ? stepBackKoreanLiveSequence(before, koLiveSeqRef.current, config.koDialect)
+            : stepBackChineseLiveSequence(
+                before,
+                koLiveSeqRef.current,
+                config.languageId === 'zh-tw' ? 'zh-tw' : 'zh-cn'
+              );
+        if (step) {
+          updateKoLiveSeq(step.nextState);
+          const nextText = step.updatedBefore + after;
+          typedTextRef.current = nextText;
+          setTypedText(nextText);
+          setCursorPos(after.length === 0 ? null : step.updatedBefore.length);
+          return;
+        }
+      }
+
+      updateKoLiveSeq(null);
+      const delStart = Math.max(0, pos - count);
+      const next = prev.slice(0, delStart) + prev.slice(pos);
+      typedTextRef.current = next;
+      setTypedText(next);
+      setCursorPos(delStart === next.length ? null : delStart);
+    },
+    [config.koDialect, config.languageId, cursorPos, updateKoLiveSeq]
+  );
+
+  const performDeleteWord = useCallback(() => {
+    updateKoLiveSeq(null);
+    setTypedText((prev) => {
+      const pos = cursorPos === null ? prev.length : Math.min(cursorPos, prev.length);
+      if (pos <= 0) return prev;
+      const before = prev.slice(0, pos);
+      const trimmedRight = before.replace(/\s+$/, '');
+      const lastSpace = Math.max(trimmedRight.lastIndexOf(' '), trimmedRight.lastIndexOf('\n'));
+      const delStart = lastSpace >= 0 ? lastSpace + 1 : 0;
+      const next = prev.slice(0, delStart) + prev.slice(pos);
+      setCursorPos(delStart === next.length ? null : delStart);
+      return next;
+    });
+  }, [cursorPos, updateKoLiveSeq]);
+
+  const insertAtCursor = useCallback(
+    (textToInsert: string, liveSeqLang: 'ko' | 'zh-cn' | 'zh-tw' | null = null) => {
+      const prev = typedTextRef.current;
+      const pos = cursorPos === null ? prev.length : Math.min(cursorPos, prev.length);
+      const before = prev.slice(0, pos);
+      const after = prev.slice(pos);
+
+      let updatedBefore: string;
+      if (liveSeqLang === 'ko') {
+        const res = applyKoreanLiveSequenceKey(
+          before,
+          textToInsert,
+          koLiveSeqRef.current,
+          config.koDialect
+        );
+        updatedBefore = res.updatedBefore;
+        updateKoLiveSeq(res.nextState);
+      } else if (liveSeqLang === 'zh-cn' || liveSeqLang === 'zh-tw') {
+        const res = applyChineseLiveSequenceKey(
+          before,
+          textToInsert,
+          koLiveSeqRef.current,
+          liveSeqLang
+        );
+        updatedBefore = res.updatedBefore;
+        updateKoLiveSeq(res.nextState);
+      } else {
+        updateKoLiveSeq(null);
+        updatedBefore = before + textToInsert;
+      }
+
+      const next = updatedBefore + after;
+      typedTextRef.current = next;
+      setTypedText(next);
+      setCursorPos(after.length === 0 ? null : updatedBefore.length);
+    },
+    [config.koDialect, cursorPos, updateKoLiveSeq]
+  );
+
   const commitKeyAction = useCallback(
     (key: KeyDef, rowIndex: number, overrideChar?: string) => {
       recordTypingPulse(key.id, key.gridX, key.gridY, rowIndex);
 
       if (key.kind === 'shift') {
+        if (config.languageId === 'ja' && !isSymbolMode) {
+          setTypedText((prev) => transformJapaneseDakuten(prev));
+          return;
+        }
         setIsShift((s) => !s);
         return;
       }
@@ -335,34 +531,102 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
         return;
       }
       if (key.kind === 'globe') {
-        setDrawer((d) => (d === 'languages' ? 'keys' : 'languages'));
+        const idx = SUPPORTED_LANGUAGES.findIndex((l) => l.id === config.languageId);
+        const nextLang = SUPPORTED_LANGUAGES[(idx + 1) % SUPPORTED_LANGUAGES.length];
+        onChangeConfig((c) => ({ ...c, languageId: nextLang.id }));
+        setIsSymbolMode(false);
+        updateKoLiveSeq(null);
         return;
       }
       if (key.kind === 'backspace') {
-        setTypedText((prev) => prev.slice(0, -1));
+        performDeleteChars(1);
         return;
       }
       if (key.kind === 'enter') {
-        setTypedText((prev) => prev + '\n');
+        insertAtCursor('\n');
+        if (config.autoCapitalize) setIsShift(true);
         return;
       }
       if (key.kind === 'space') {
-        setTypedText((prev) => prev + ' ');
+        const now = Date.now();
+        const isDoubleTap = config.doubleSpacePeriod && now - lastSpaceTapRef.current < 340;
+        lastSpaceTapRef.current = now;
+        if (isDoubleTap && typedText.endsWith(' ') && !typedText.endsWith('. ') && !typedText.endsWith('\n')) {
+          setTypedText((prev) => prev.slice(0, -1) + '. ');
+          setCursorPos(null);
+          if (config.autoCapitalize) setIsShift(true);
+        } else {
+          insertAtCursor(' ');
+        }
         return;
       }
 
       const raw = overrideChar ?? key.value;
-      const isLatin = config.languageId === 'es' || config.languageId === 'en' || config.languageId === 'zh-cn';
-      const charToAdd = isLatin ? (isShift ? raw.toUpperCase() : raw.toLowerCase()) : raw;
+      const isLatin = config.languageId === 'es' || config.languageId === 'en';
+      const shouldAutoCap =
+        config.autoCapitalize &&
+        !isSymbolMode &&
+        isLatin &&
+        (typedText.length === 0 || /[.!?]\s$|\n$/.test(typedText));
+      const useUpper = isShift || shouldAutoCap;
+      const charToAdd = isLatin ? (useUpper ? raw.toUpperCase() : raw.toLowerCase()) : raw;
 
       if (config.languageId === 'ko' && !isSymbolMode && !overrideChar) {
-        setTypedText((prev) => composeKoreanInput(prev, charToAdd));
+        insertAtCursor(charToAdd, 'ko');
+      } else if (config.languageId === 'zh-cn' && !isSymbolMode && !isShift && !overrideChar) {
+        insertAtCursor(charToAdd, 'zh-cn');
+      } else if (config.languageId === 'zh-tw' && !isSymbolMode && !isShift && !overrideChar) {
+        insertAtCursor(charToAdd, 'zh-tw');
       } else {
-        setTypedText((prev) => prev + charToAdd);
+        insertAtCursor(charToAdd, null);
       }
-      if (isShift) setIsShift(false);
+      if (isShift && config.languageId !== 'zh-cn' && config.languageId !== 'zh-tw') {
+        setIsShift(false);
+      }
     },
-    [config.languageId, isShift, isSymbolMode, recordTypingPulse]
+    [
+      config.autoCapitalize,
+      config.doubleSpacePeriod,
+      config.languageId,
+      insertAtCursor,
+      isShift,
+      isSymbolMode,
+      onChangeConfig,
+      performDeleteChars,
+      recordTypingPulse,
+      typedText,
+    ]
+  );
+
+  const startBackspaceRepeat = useCallback(
+    (key: KeyDef, rowIndex: number) => {
+      stopBackspaceRepeat();
+      recordTypingPulse(key.id, key.gridX, key.gridY, rowIndex);
+      performDeleteChars(1);
+      let step = 0;
+      backspaceDelayRef.current = window.setTimeout(() => {
+        backspaceIntervalRef.current = window.setInterval(() => {
+          step += 1;
+          performDeleteChars(step > 16 ? 2 : 1);
+          if (step % 3 === 0) {
+            triggerTactileFeedback(config.hapticId, Math.max(25, config.hapticIntensity * 0.6), {
+              vibrationEnabled: config.vibrationEnabled,
+              soundEnabled: config.soundEnabled,
+              rowIndex,
+            });
+          }
+        }, 52);
+      }, 340);
+    },
+    [
+      config.hapticId,
+      config.hapticIntensity,
+      config.soundEnabled,
+      config.vibrationEnabled,
+      performDeleteChars,
+      recordTypingPulse,
+      stopBackspaceRepeat,
+    ]
   );
 
   const handleKeyPointerDown = (
@@ -374,12 +638,62 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
     clearLongPress();
     setAccentPopup(null);
 
+    if (key.kind === 'backspace') {
+      backspaceSwipeRef.current = {
+        active: true,
+        startX: e.clientX,
+        lastStepX: e.clientX,
+        wordMode: false,
+      };
+      startBackspaceRepeat(key, rowIndex);
+      return;
+    }
+
     if (key.kind === 'space') {
       spaceDragStartXRef.current = e.clientX;
+      spaceDragMovedRef.current = false;
+    }
+
+    if (key.kind === 'shift') {
+      quickModifierRef.current = 'shift';
+      commitKeyAction(key, rowIndex);
+      return;
+    }
+
+    if (key.kind === 'mode') {
+      quickModifierRef.current = 'mode';
+      commitKeyAction(key, rowIndex);
+      return;
+    }
+
+    if (key.kind === 'globe') {
+      longPressTimerRef.current = window.setTimeout(() => {
+        setDrawer((d) => (d === 'languages' ? 'keys' : 'languages'));
+        longPressTimerRef.current = null;
+      }, 360);
+      return;
+    }
+
+    // Start potential Glide Typing session on character keys
+    if (key.kind === 'char' && !isSymbolMode && key.id !== 'DOT' && config.glideTyping) {
+      const deckRect = keyboardDeckRef.current?.getBoundingClientRect();
+      if (deckRect) {
+        glidePointsRef.current = [
+          { x: e.clientX - deckRect.left, y: e.clientY - deckRect.top, time: performance.now() },
+        ];
+      }
+      glideSessionRef.current = {
+        active: true,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+        chars: [key.value],
+        lastKeyId: key.id,
+      };
     }
 
     if (key.kind === 'char' && config.showKeyPopup) {
-      const isLatin = config.languageId === 'es' || config.languageId === 'en' || config.languageId === 'zh-cn';
+      const isLatin = config.languageId === 'es' || config.languageId === 'en';
       const displayChar =
         !isSymbolMode && isLatin
           ? isShift
@@ -391,26 +705,85 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
 
     const accentKey = key.value.toUpperCase();
     const accentOptions =
-      config.languageId === 'es' ? SPANISH_ACCENTS[accentKey] : undefined;
-    if (key.kind === 'char' && accentOptions && accentOptions.length > 0) {
+      key.id === 'DOT'
+        ? [',', '¿', '?', '¡', '!', ':', ';']
+        : config.languageId === 'es'
+        ? SPANISH_ACCENTS[accentKey]
+        : undefined;
+    const quickHintDigit =
+      key.kind === 'char' && !isSymbolMode && !config.showNumberRow && key.id !== 'DOT'
+        ? config.languageId === 'zh-cn' && !isShift && key.hint
+          ? key.hint.toLowerCase()
+          : key.hint
+        : undefined;
+
+    if (key.kind === 'char' && (accentOptions?.length || quickHintDigit)) {
       longPressTimerRef.current = window.setTimeout(() => {
         setPressedPreviewKey(null);
-        setAccentPopup({
-          keyId: key.id,
-          options: isShift
-            ? accentOptions
-            : accentOptions.map((c) => c.toLowerCase()),
-        });
+        glideSessionRef.current = null;
+        if (accentOptions && accentOptions.length > 0) {
+          setAccentPopup({
+            keyId: key.id,
+            options: isShift
+              ? accentOptions
+              : accentOptions.map((c) => c.toLowerCase()),
+          });
+        } else if (quickHintDigit) {
+          commitKeyAction(key, rowIndex, quickHintDigit);
+        }
         triggerTactileFeedback(config.hapticId, Math.min(100, config.hapticIntensity + 10), {
           vibrationEnabled: config.vibrationEnabled,
           soundEnabled: config.soundEnabled,
           rowIndex,
         });
+        longPressTimerRef.current = null;
       }, 340);
+      return;
     }
 
-    if (!accentOptions) {
+    if (key.kind !== 'space' && !(key.kind === 'char' && config.glideTyping && !isSymbolMode)) {
       commitKeyAction(key, rowIndex);
+    }
+  };
+
+  const handleKeyPointerMove = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    key: KeyDef
+  ) => {
+    if (key.kind === 'backspace' && backspaceSwipeRef.current?.active && config.swipeDeleteWords) {
+      const swipe = backspaceSwipeRef.current;
+      const totalDx = e.clientX - swipe.startX;
+      if (totalDx <= -24) {
+        if (!swipe.wordMode) {
+          swipe.wordMode = true;
+          stopBackspaceRepeat();
+          performDeleteWord();
+          swipe.lastStepX = e.clientX;
+        } else if (e.clientX - swipe.lastStepX <= -26) {
+          performDeleteWord();
+          swipe.lastStepX = e.clientX;
+          triggerTactileFeedback(config.hapticId, config.hapticIntensity, {
+            vibrationEnabled: config.vibrationEnabled,
+            soundEnabled: config.soundEnabled,
+            rowIndex: 2,
+          });
+        }
+      }
+      return;
+    }
+
+    if (key.kind === 'space' && spaceDragStartXRef.current !== null) {
+      const deltaX = e.clientX - spaceDragStartXRef.current;
+      if (Math.abs(deltaX) >= 14) {
+        spaceDragMovedRef.current = true;
+        const step = deltaX > 0 ? 1 : -1;
+        spaceDragStartXRef.current = e.clientX;
+        setCursorPos((prev) => {
+          const curr = prev === null ? typedText.length : prev;
+          const next = Math.max(0, Math.min(typedText.length, curr + step));
+          return next === typedText.length ? null : next;
+        });
+      }
     }
   };
 
@@ -419,26 +792,173 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
     key: KeyDef,
     rowIndex: number
   ) => {
+    stopBackspaceRepeat();
+    const wasWordSwipe = backspaceSwipeRef.current?.wordMode ?? false;
+    backspaceSwipeRef.current = null;
+    const hadPendingTimer = longPressTimerRef.current !== null;
     clearLongPress();
     setPressedPreviewKey(null);
 
-    if (key.kind === 'space' && spaceDragStartXRef.current !== null) {
-      const deltaX = e.clientX - spaceDragStartXRef.current;
+    if (key.kind === 'backspace') {
+      if (wasWordSwipe) return;
+      return;
+    }
+
+    if (key.kind === 'shift' || key.kind === 'mode') {
+      if (quickModifierRef.current === key.kind) {
+        // Keep toggled if released directly on the modifier key itself
+        quickModifierRef.current = null;
+      }
+      return;
+    }
+
+    // If user dragged from Shift or ?123 onto a character key, insert & snap back
+    if (quickModifierRef.current) {
+      const mod = quickModifierRef.current;
+      quickModifierRef.current = null;
+      if (key.kind === 'char') {
+        commitKeyAction(key, rowIndex);
+        if (mod === 'shift') setIsShift(false);
+        if (mod === 'mode') setIsSymbolMode(false);
+      }
+      return;
+    }
+
+    if (glideSessionRef.current?.active && glideSessionRef.current.moved) {
+      return; // Finalized by container pointerUp
+    }
+    glideSessionRef.current = null;
+    glidePointsRef.current = [];
+    setGlidePreviewWord(null);
+
+    if (key.kind === 'globe') {
+      if (hadPendingTimer) {
+        commitKeyAction(key, rowIndex);
+      }
+      return;
+    }
+
+    if (key.kind === 'space') {
       spaceDragStartXRef.current = null;
-      if (Math.abs(deltaX) > 28) {
+      if (spaceDragMovedRef.current) {
+        spaceDragMovedRef.current = false;
         recordTypingPulse(key.id, key.gridX, key.gridY, rowIndex);
         return;
       }
+      commitKeyAction(key, rowIndex);
+      return;
     }
 
     const accentKey = key.value.toUpperCase();
-    const hasAccents =
-      config.languageId === 'es' &&
-      key.kind === 'char' &&
-      Boolean(SPANISH_ACCENTS[accentKey]);
-    if (hasAccents && accentPopup?.keyId !== key.id) {
-      commitKeyAction(key, rowIndex);
+    const hasLongPressAction =
+      key.id === 'DOT' ||
+      (config.languageId === 'es' && key.kind === 'char' && Boolean(SPANISH_ACCENTS[accentKey])) ||
+      (key.kind === 'char' && !isSymbolMode && !config.showNumberRow && Boolean(key.hint));
+
+    if (hasLongPressAction) {
+      if (hadPendingTimer && accentPopup?.keyId !== key.id) {
+        commitKeyAction(key, rowIndex);
+      }
+      return;
     }
+
+    if (key.kind === 'char' && config.glideTyping && !isSymbolMode) {
+      const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest('button[data-key-id]');
+      const targetId = hitEl?.getAttribute('data-key-id');
+      const targetEntry = targetId ? keyElementsRef.current.get(targetId) : undefined;
+      if (targetEntry) {
+        commitKeyAction(targetEntry.key, targetEntry.rowIndex);
+      } else {
+        commitKeyAction(key, rowIndex);
+      }
+    }
+  };
+
+  const handleMatrixPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = glideSessionRef.current;
+    if (!g || !g.active || !config.glideTyping) return;
+    const dist = Math.hypot(e.clientX - g.startX, e.clientY - g.startY);
+    if (!g.moved && dist < 14) return;
+
+    if (!g.moved) {
+      g.moved = true;
+      clearLongPress();
+      setPressedPreviewKey(null);
+      setAccentPopup(null);
+    }
+
+    const deckRect = keyboardDeckRef.current?.getBoundingClientRect();
+    if (deckRect) {
+      glidePointsRef.current.push({
+        x: e.clientX - deckRect.left,
+        y: e.clientY - deckRect.top,
+        time: performance.now(),
+      });
+      if (glidePointsRef.current.length > 48) {
+        glidePointsRef.current = glidePointsRef.current.slice(-48);
+      }
+    }
+
+    const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest('button[data-key-id]');
+    const hitId = hitEl?.getAttribute('data-key-id');
+    if (hitId && hitId !== g.lastKeyId) {
+      const entry = keyElementsRef.current.get(hitId);
+      if (entry && entry.key.kind === 'char' && entry.key.id !== 'DOT') {
+        g.lastKeyId = hitId;
+        g.chars.push(entry.key.value);
+        setActiveKeyId(hitId);
+        const matched = matchGlideWord(config.languageId, g.chars, SPANISH_VOCAB);
+        setGlidePreviewWord(matched);
+      }
+    }
+  };
+
+  const handleMatrixPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (quickModifierRef.current) {
+      const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest('button[data-key-id]');
+      const hitId = hitEl?.getAttribute('data-key-id');
+      const entry = hitId ? keyElementsRef.current.get(hitId) : undefined;
+      if (entry && entry.key.kind === 'char') {
+        const mod = quickModifierRef.current;
+        quickModifierRef.current = null;
+        commitKeyAction(entry.key, entry.rowIndex);
+        if (mod === 'shift') setIsShift(false);
+        if (mod === 'mode') setIsSymbolMode(false);
+        return;
+      }
+      quickModifierRef.current = null;
+    }
+
+    const g = glideSessionRef.current;
+    glideSessionRef.current = null;
+    if (!g || !g.active || !g.moved) {
+      glidePointsRef.current = [];
+      setGlidePreviewWord(null);
+      return;
+    }
+
+    const predicted =
+      glidePreviewWord || matchGlideWord(config.languageId, g.chars, SPANISH_VOCAB);
+    if (predicted && g.chars.length >= 2) {
+      const isLatin = config.languageId === 'es' || config.languageId === 'en';
+      const shouldCap =
+        config.autoCapitalize &&
+        isLatin &&
+        (typedText.length === 0 || /[.!?]\s$|\n$/.test(typedText));
+      const formatted =
+        isShift || shouldCap
+          ? predicted.charAt(0).toUpperCase() + predicted.slice(1)
+          : predicted;
+      const suffix = config.languageId === 'ko' || config.languageId === 'ja' || config.languageId === 'zh-cn' || config.languageId === 'zh-tw' ? '' : ' ';
+      insertAtCursor(formatted + suffix);
+      if (isShift) setIsShift(false);
+      recordTypingPulse(g.lastKeyId, 5, 2, 1);
+    }
+    window.setTimeout(() => {
+      glidePointsRef.current = [];
+    }, 260);
+    setGlidePreviewWord(null);
+    setActiveKeyId(null);
   };
 
   const handlePickAccent = (accentChar: string, key: KeyDef, rowIndex: number) => {
@@ -498,27 +1018,9 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
       soundEnabled: config.soundEnabled,
       rowIndex: 0,
     });
-    setTypedText((prev) => {
-      if (config.languageId === 'ko') {
-        return prev.replace(/[ㄱ-ㅎㅏ-ㅣ가-힣]+$/, '') + word + ' ';
-      }
-      if (config.languageId === 'th') {
-        return prev.replace(/[ก-๙]+$/, '') + word;
-      }
-      if (
-        config.languageId === 'zh-cn' ||
-        config.languageId === 'zh-tw' ||
-        config.languageId === 'ja'
-      ) {
-        return prev.replace(/[a-zA-Zㄅ-ㄩぁ-ん]+$/, '') + word;
-      }
-      if (prev.length === 0 || prev.endsWith(' ') || prev.endsWith('\n')) {
-        return prev + word + ' ';
-      }
-      const lastSpace = Math.max(prev.lastIndexOf(' '), prev.lastIndexOf('\n'));
-      const prefix = lastSpace >= 0 ? prev.slice(0, lastSpace + 1) : '';
-      return prefix + word + ' ';
-    });
+    updateKoLiveSeq(null);
+    setTypedText((prev) => applySequenceSuggestion(config.languageId, prev, word));
+    setCursorPos(null);
   };
 
   const handleVoiceToggle = () => {
@@ -532,22 +1034,75 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
       soundEnabled: config.soundEnabled,
       rowIndex: 0,
     });
+
+    const speechLangMap: Record<string, string> = {
+      es: 'es-ES',
+      en: 'en-US',
+      'zh-cn': 'zh-CN',
+      'zh-tw': 'zh-TW',
+      ja: 'ja-JP',
+      ko: 'ko-KR',
+      th: 'th-TH',
+    };
+
+    const SpeechCtor =
+      typeof window !== 'undefined'
+        ? ((window as unknown as Record<string, unknown>).SpeechRecognition ||
+            (window as unknown as Record<string, unknown>).webkitSpeechRecognition)
+        : null;
+
+    if (typeof SpeechCtor === 'function') {
+      try {
+        const rec = new (SpeechCtor as new () => {
+          lang: string;
+          interimResults: boolean;
+          maxAlternatives: number;
+          onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: (() => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+        })();
+        rec.lang = speechLangMap[config.languageId] ?? 'es-ES';
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        let resolved = false;
+        rec.onresult = (ev) => {
+          resolved = true;
+          const spoken = ev.results?.[0]?.[0]?.transcript?.trim();
+          if (spoken) {
+            insertAtCursor(`${spoken} `);
+          }
+          setIsListeningVoice(false);
+        };
+        rec.onerror = () => {
+          setIsListeningVoice(false);
+        };
+        rec.onend = () => {
+          if (!resolved) setIsListeningVoice(false);
+        };
+        rec.start();
+        return;
+      } catch {
+        // Fallback below if sandbox iframe blocks mic
+      }
+    }
+
     window.setTimeout(() => {
       setIsListeningVoice((listening) => {
         if (!listening) return false;
         const phraseByLang: Record<string, string> = {
-          es: 'Teclado flotante seguro sin recopilación de datos.',
-          en: 'Floating iridescent keyboard with zero data collection.',
+          es: 'Teclado flotante seguro sin recopilación de datos. ',
+          en: 'Floating iridescent keyboard with zero data collection. ',
           'zh-cn': '透明流光悬浮键盘，零数据收集。',
           'zh-tw': '台灣繁體透明浮動鍵盤，隱私零收集。',
           ja: '透明フローティングキーボード、データ収集ゼロ。',
-          ko: '투명 플로팅 키보드, 데이터 수집 없음.',
-          th: 'คีย์บอร์ดโปร่งใสลอยตัว ปลอดภัยไม่เก็บข้อมูล',
+          ko: '투명 플로팅 키보드, 데이터 수집 없음. ',
+          th: 'คีย์บอร์ดโปร่งใสลอยตัว ปลอดภัยไม่เก็บข้อมูล ',
         };
-        setTypedText(phraseByLang[config.languageId] ?? phraseByLang.es);
+        insertAtCursor(phraseByLang[config.languageId] ?? phraseByLang.es);
         return false;
       });
-    }, 1400);
+    }, 1200);
   };
 
   const handleCopyText = () => {
@@ -667,10 +1222,9 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
               Personaliza forma, luz, transparencia, FX, háptica e idiomas
             </h2>
             <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
-              Combina 16 diseños de tecla (incluyendo Línea en L y neón cristal), 5 formas y 5
-              tamaños de teclado, 16 paletas tornasol, color libre, 12 efectos FX, física de
-              rebote y 7 idiomas (Español, Inglés, Chino Simplificado, Chino Tradicional de Taiwán,
-              Japonés, Coreano y Tailandés).
+              Combina 24 diseños de tecla (incluyendo Velo Aurora, Chaflán Cyber, Cromo Líquido y Píxel Neón), 5 formas, 5
+              tamaños y posición en pantalla, 24 paletas tornasol, 4 modos de iluminación, 20 efectos FX, gestos Gboard
+              (Glide Typing, deslizar ⌫ para borrar palabras) y 7 idiomas offline con predicción letra a letra.
             </p>
           </div>
 
@@ -766,7 +1320,8 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
               <div
                 className="relative flex flex-col justify-between overflow-hidden rounded-[2.05rem] min-h-[655px]"
                 style={{
-                  background: activeWallpaper.backgroundStyle,
+                  backgroundColor: activeWallpaper.isLight ? '#E7EBF0' : '#0B0F17',
+                  backgroundImage: activeWallpaper.backgroundStyle,
                   backgroundSize:
                     config.wallpaperId === 'malla'
                       ? '26px 26px, 26px 26px, 100% 100%, 100% 100%'
@@ -847,7 +1402,12 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setTypedText('')}
+                        onClick={() => {
+                          updateKoLiveSeq(null);
+                          typedTextRef.current = '';
+                          setTypedText('');
+                          setCursorPos(null);
+                        }}
                         aria-label="Limpiar texto"
                         className={`rounded-lg border px-2.5 h-9 text-[11px] font-medium transition-colors cursor-pointer ${
                           activeWallpaper.isLight
@@ -895,9 +1455,9 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                     </div>
                   )}
 
-                  {/* Live Input Bubble */}
+                  {/* Live Input Bubble (shows real movable cursor + attached photo/drawing) */}
                   <div
-                    className={`rounded-2xl p-3 text-xs leading-relaxed border ${
+                    className={`rounded-2xl p-3 text-xs leading-relaxed border space-y-2 ${
                       config.wallpaperId === 'whatsapp'
                         ? 'bg-[#202C33]/85 border-emerald-500/25 text-zinc-100'
                         : activeWallpaper.isLight
@@ -905,16 +1465,44 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                         : 'bg-white/6 border-white/10 text-zinc-100'
                     }`}
                   >
-                    <p className="min-h-[52px] whitespace-pre-wrap break-words text-sm leading-relaxed">
-                      {typedText || (
-                        <span className="opacity-50">
-                          Escribe aquí para probar predicción y transparencia en cualquier app...
-                        </span>
+                    {attachedMediaUrl && (
+                      <div className="relative inline-block overflow-hidden rounded-xl border border-white/20">
+                        <img
+                          src={attachedMediaUrl}
+                          alt="Adjunto desde el teclado"
+                          className="max-h-24 w-auto object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setAttachedMediaUrl(null)}
+                          aria-label="Quitar imagen adjunta"
+                          className="absolute top-1 right-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] text-white cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
+                    <p className="min-h-[48px] whitespace-pre-wrap break-words text-sm leading-relaxed">
+                      {typedText ? (
+                        <>
+                          {typedText.slice(0, cursorPos ?? typedText.length)}
+                          <span
+                            className="inline-block w-[2px] h-4 mx-[1px] align-middle animate-pulse"
+                            style={{ backgroundColor: activeColors[0] }}
+                          />
+                          {typedText.slice(cursorPos ?? typedText.length)}
+                        </>
+                      ) : (
+                        <>
+                          <span
+                            className="inline-block w-[2px] h-4 mr-1 align-middle animate-pulse"
+                            style={{ backgroundColor: activeColors[0] }}
+                          />
+                          <span className="opacity-50">
+                            Escribe una letra (ej. &quot;a&quot;) para ver sugerencias en tiempo real...
+                          </span>
+                        </>
                       )}
-                      <span
-                        className="inline-block w-[2px] h-4 ml-0.5 align-middle animate-pulse"
-                        style={{ backgroundColor: activeColors[0] }}
-                      />
                     </p>
                   </div>
 
@@ -960,11 +1548,12 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
 
                 {/* FLOATING / BLENDED / GPU-ACCELERATED KEYBOARD AREA */}
                 <div
+                  ref={keyboardDeckRef}
                   className={`relative z-20 transition-all duration-200 ${
                     config.keyboardForm === 'floating-deck'
-                      ? 'mx-auto mb-2.5 rounded-3xl border shadow-[0_20px_48px_-12px_rgba(0,0,0,0.85)] overflow-hidden'
+                      ? 'mb-2.5 rounded-3xl border shadow-[0_20px_48px_-12px_rgba(0,0,0,0.85)] overflow-hidden'
                       : config.keyboardForm === 'compact-pill'
-                      ? 'mx-auto mb-2 rounded-2xl overflow-hidden'
+                      ? 'mb-2 rounded-2xl overflow-hidden'
                       : config.floatingMode
                       ? 'bg-transparent border-transparent'
                       : 'border-t'
@@ -978,8 +1567,19 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                         : config.keyboardForm === 'compact-pill'
                         ? `${Math.min(86, config.keyboardWidthPct)}%`
                         : `${config.keyboardWidthPct}%`,
-                    marginLeft: config.oneHandedMode === 'off' ? 'auto' : undefined,
-                    marginRight: config.oneHandedMode === 'off' ? 'auto' : undefined,
+                    marginBottom: `${config.keyboardBottomOffsetPx}px`,
+                    marginLeft:
+                      config.oneHandedMode !== 'off'
+                        ? undefined
+                        : config.keyboardAlign === 'left'
+                        ? '0px'
+                        : 'auto',
+                    marginRight:
+                      config.oneHandedMode !== 'off'
+                        ? undefined
+                        : config.keyboardAlign === 'right'
+                        ? '0px'
+                        : 'auto',
                     contain: config.ultraFastGpu ? 'layout paint' : undefined,
                     mixBlendMode:
                       config.blendWithBackground && !activeWallpaper.isLight
@@ -1013,11 +1613,40 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                         }),
                   }}
                 >
+                  {config.keyboardForm === 'floating-deck' && (
+                    <div
+                      title="Arrastra arriba o abajo para mover el teclado flotante"
+                      onPointerDown={(e) => {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        floatingDragRef.current = {
+                          startY: e.clientY,
+                          startOffset: config.keyboardBottomOffsetPx,
+                        };
+                      }}
+                      onPointerMove={(e) => {
+                        if (!floatingDragRef.current) return;
+                        const dy = floatingDragRef.current.startY - e.clientY;
+                        const nextOffset = Math.max(
+                          0,
+                          Math.min(72, Math.round(floatingDragRef.current.startOffset + dy))
+                        );
+                        onChangeConfig((c) => ({ ...c, keyboardBottomOffsetPx: nextOffset }));
+                      }}
+                      onPointerUp={() => {
+                        floatingDragRef.current = null;
+                      }}
+                      className="flex h-4 w-full items-center justify-center cursor-ns-resize touch-none opacity-65 hover:opacity-100"
+                    >
+                      <GripHorizontal className="w-4 h-3.5 text-zinc-300" />
+                    </div>
+                  )}
+
                   {/* GPU 60/120fps Hardware-Accelerated Light & FX Canvas */}
                   <KeyboardFxCanvas
                     activeEffects={activeEffects}
                     fxAmbientLight={config.fxAmbientLight}
                     fxTapBloom={config.fxTapBloom}
+                    lightBlendMode={config.lightBlendMode}
                     colors={activeColors}
                     brightness={config.lightBrightness}
                     colorIntensity={config.colorIntensity}
@@ -1026,6 +1655,7 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                     ultraFastGpu={config.ultraFastGpu}
                     pulseRef={fxPulseRef}
                     trailRef={fxTrailRef}
+                    glidePointsRef={glidePointsRef}
                   />
                   {!config.floatingMode && config.keyboardForm !== 'floating-deck' && (
                     <div
@@ -1076,10 +1706,92 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                     )}
 
                     <div
-                      className={`px-2 pt-1.5 pb-4 transition-all duration-150 ${
+                      className={`relative px-2 pt-1.5 pb-4 transition-all duration-150 ${
                         config.oneHandedMode === 'off' ? 'w-full' : 'w-[85%]'
                       }`}
                     >
+                      {/* Discreet hidden trigger when Solo Keyboard mode hides the top strip */}
+                      {!config.showTopStrip && drawer === 'keys' && (
+                        <div className="mb-1 flex items-center justify-end gap-1.5">
+                          {glidePreviewWord && (
+                            <span
+                              className="mr-auto rounded-full border border-white/20 bg-black/55 px-2.5 py-0.5 text-xs font-semibold text-zinc-100"
+                              style={{ backdropFilter: `blur(${config.glassBlur}px)` }}
+                            >
+                              {glidePreviewWord}
+                            </span>
+                          )}
+                          {cleanQuickMenuOpen && (
+                            <div
+                              className="flex items-center gap-1 rounded-full border border-white/15 bg-black/65 px-2 py-0.5"
+                              style={{ backdropFilter: `blur(${config.glassBlur}px)` }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDrawer('emoji');
+                                  setCleanQuickMenuOpen(false);
+                                }}
+                                aria-label="Emojis y Pintar"
+                                className="p-1 text-zinc-200 hover:text-sky-300 cursor-pointer"
+                              >
+                                <Smile className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDrawer('clipboard');
+                                  setCleanQuickMenuOpen(false);
+                                }}
+                                aria-label="Portapapeles"
+                                className="p-1 text-zinc-200 hover:text-sky-300 cursor-pointer"
+                              >
+                                <ClipboardList className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleVoiceToggle();
+                                  setCleanQuickMenuOpen(false);
+                                }}
+                                aria-label="Dictado por voz"
+                                className="p-1 text-zinc-200 hover:text-sky-300 cursor-pointer"
+                              >
+                                <Mic className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChangeConfig((c) => ({ ...c, showNumberRow: !c.showNumberRow }))
+                                }
+                                aria-label="Números"
+                                className="p-1 text-zinc-200 hover:text-sky-300 cursor-pointer"
+                              >
+                                <Hash className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onChangeConfig((c) => ({ ...c, showTopStrip: true }));
+                                  setCleanQuickMenuOpen(false);
+                                }}
+                                className="px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 cursor-pointer"
+                              >
+                                Barra
+                              </button>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setCleanQuickMenuOpen((v) => !v)}
+                            aria-label="Herramientas ocultas"
+                            className="flex h-5 w-6 items-center justify-center rounded-full border border-white/15 bg-white/8 text-[10px] text-zinc-300 opacity-65 hover:opacity-100 cursor-pointer"
+                          >
+                            <LayoutGrid className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+
                       {/* GBOARD FLOATING TOP STRIP (hideable in settings for pure solo-keyboard mode) */}
                       {(config.showTopStrip || drawer !== 'keys') && (
                         <div className="mb-2 flex h-9 items-center gap-1.5 px-0.5">
@@ -1230,10 +1942,13 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                             </div>
                           ) : (
                             <>
-                              <div className="grid flex-1 grid-cols-3 gap-1.5 items-center">
-                                {suggestions.map((word, idx) => (
+                              <div className="flex flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar">
+                                {(glidePreviewWord
+                                  ? [glidePreviewWord, ...suggestions.filter((w) => w !== glidePreviewWord)].slice(0, 6)
+                                  : suggestions
+                                ).map((word, idx) => (
                                   <button
-                                    key={word}
+                                    key={`${word}-${idx}`}
                                     type="button"
                                     onClick={() => handleApplySuggestion(word)}
                                     style={{
@@ -1244,11 +1959,14 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                                             0.22
                                           )}`
                                         : undefined,
-                                      background: activeWallpaper.isLight
-                                        ? 'rgba(255,255,255,0.48)'
-                                        : 'rgba(255,255,255,0.08)',
+                                      background:
+                                        glidePreviewWord && idx === 0
+                                          ? hexToRgba(activeColors[0], 0.25)
+                                          : activeWallpaper.isLight
+                                          ? 'rgba(255,255,255,0.48)'
+                                          : 'rgba(255,255,255,0.08)',
                                     }}
-                                    className={`h-8 rounded-full border border-white/16 px-2 text-xs font-medium truncate transition-transform active:scale-95 cursor-pointer ${
+                                    className={`h-8 shrink-0 rounded-full border border-white/16 px-2.5 text-xs font-medium whitespace-nowrap transition-transform active:scale-95 cursor-pointer ${
                                       activeWallpaper.isLight
                                         ? 'text-zinc-800 hover:bg-white/75'
                                         : 'text-zinc-100 hover:bg-white/16'
@@ -1311,7 +2029,7 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                                 type="button"
                                 onClick={() => {
                                   onChangeConfig((c) => ({ ...c, languageId: lang.id }));
-                                  setDrawer('keys');
+                                  if (lang.id !== 'ko') setDrawer('keys');
                                   setIsSymbolMode(false);
                                 }}
                                 style={{ backdropFilter: `blur(${config.glassBlur}px)` }}
@@ -1330,57 +2048,264 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                               </button>
                             ))}
                           </div>
+                          {config.languageId === 'ko' && (
+                            <div className="pt-1 border-t border-white/10 space-y-1.5">
+                              <span
+                                className={`block text-[11px] font-medium px-1 ${
+                                  activeWallpaper.isLight ? 'text-zinc-700' : 'text-zinc-300'
+                                }`}
+                              >
+                                Dialecto coreano offline (Seúl · Busan · Jeju)
+                              </span>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {KOREAN_DIALECTS.map((dial) => (
+                                  <button
+                                    key={dial.id}
+                                    type="button"
+                                    onClick={() => {
+                                      onChangeConfig((c) => ({ ...c, koDialect: dial.id }));
+                                      setDrawer('keys');
+                                    }}
+                                    className={`rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                                      config.koDialect === dial.id
+                                        ? 'border-sky-400 bg-sky-400/25 text-zinc-50'
+                                        : 'border-white/15 bg-white/8 text-zinc-200 hover:bg-white/15'
+                                    }`}
+                                  >
+                                    <span className="block text-[11px] font-semibold">
+                                      {dial.nativeLabel}
+                                    </span>
+                                    <span className="block text-[10px] opacity-75">
+                                      {dial.name}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       ) : drawer === 'emoji' ? (
-                        <div className="space-y-2.5 pt-1">
-                          <div className="max-h-[196px] overflow-y-auto space-y-2.5 pr-1">
-                            {EMOJI_GROUPS.map((grp) => (
-                              <div key={grp.label}>
-                                <p
-                                  className={`text-[10px] font-medium mb-1 px-1 ${
-                                    activeWallpaper.isLight ? 'text-zinc-600' : 'text-zinc-300'
-                                  }`}
-                                >
-                                  {grp.label}
-                                </p>
-                                <div className="grid grid-cols-6 gap-1.5">
-                                  {grp.items.map((emoji) => (
-                                    <button
-                                      key={emoji}
-                                      type="button"
-                                      onClick={() => {
-                                        recordTypingPulse(`EMOJI_${emoji}`, 5, 1.5, 1);
-                                        setTypedText((prev) => prev + emoji);
-                                      }}
-                                      style={{
-                                        backdropFilter: `blur(${config.glassBlur}px)`,
-                                        boxShadow: '0 6px 14px -4px rgba(0,0,0,0.45)',
-                                      }}
-                                      className="flex h-10 items-center justify-center rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 text-lg transition-transform active:scale-90 cursor-pointer"
-                                    >
-                                      {emoji}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
+                        <div className="space-y-2 pt-1">
+                          {/* Sub-tabs inside Emoji / Media drawer (replaces keyboard keys!) */}
+                          <div className="grid grid-cols-4 gap-1 rounded-xl border border-white/12 bg-black/25 p-1">
+                            {(
+                              [
+                                { id: 'emojis', label: 'Emojis' },
+                                { id: 'drawings', label: 'Dibujos' },
+                                { id: 'canvas', label: 'Pintar' },
+                                { id: 'photos', label: 'Fotos' },
+                              ] as const
+                            ).map((sub) => (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                onClick={() => setEmojiTab(sub.id)}
+                                className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                                  emojiTab === sub.id
+                                    ? 'bg-zinc-50 text-zinc-950'
+                                    : 'text-zinc-300 hover:bg-white/10'
+                                }`}
+                              >
+                                {sub.label}
+                              </button>
                             ))}
                           </div>
+
+                          {emojiTab === 'emojis' && (
+                            <div className="max-h-[168px] overflow-y-auto space-y-2.5 pr-1">
+                              {EMOJI_GROUPS.map((grp) => (
+                                <div key={grp.label}>
+                                  <p
+                                    className={`text-[10px] font-medium mb-1 px-1 ${
+                                      activeWallpaper.isLight ? 'text-zinc-600' : 'text-zinc-300'
+                                    }`}
+                                  >
+                                    {grp.label}
+                                  </p>
+                                  <div className="grid grid-cols-6 gap-1.5">
+                                    {grp.items.map((emoji) => (
+                                      <button
+                                        key={emoji}
+                                        type="button"
+                                        onClick={() => {
+                                          recordTypingPulse(`EMOJI_${emoji}`, 5, 1.5, 1);
+                                          insertAtCursor(emoji);
+                                        }}
+                                        style={{
+                                          backdropFilter: `blur(${config.glassBlur}px)`,
+                                          boxShadow: '0 6px 14px -4px rgba(0,0,0,0.45)',
+                                        }}
+                                        className="flex h-10 items-center justify-center rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 text-lg transition-transform active:scale-90 cursor-pointer"
+                                      >
+                                        {emoji}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {emojiTab === 'drawings' && (
+                            <div className="grid max-h-[168px] grid-cols-2 gap-1.5 overflow-y-auto pr-1">
+                              {KAOMOJI_DRAWINGS.map((art) => (
+                                <button
+                                  key={art}
+                                  type="button"
+                                  onClick={() => {
+                                    recordTypingPulse(`ART_${art}`, 5, 1.5, 1);
+                                    insertAtCursor(`${art} `);
+                                  }}
+                                  style={{ backdropFilter: `blur(${config.glassBlur}px)` }}
+                                  className="flex h-10 items-center justify-center rounded-xl border border-white/15 bg-white/10 px-2 text-xs text-zinc-100 hover:bg-white/20 cursor-pointer"
+                                >
+                                  {art}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {emojiTab === 'canvas' && (
+                            <div className="space-y-1.5">
+                              <canvas
+                                ref={drawCanvasRef}
+                                width={290}
+                                height={126}
+                                onPointerDown={(e) => {
+                                  const cvs = drawCanvasRef.current;
+                                  if (!cvs) return;
+                                  const rect = cvs.getBoundingClientRect();
+                                  const x = ((e.clientX - rect.left) / rect.width) * cvs.width;
+                                  const y = ((e.clientY - rect.top) / rect.height) * cvs.height;
+                                  isDrawingRef.current = true;
+                                  lastDrawPointRef.current = { x, y };
+                                }}
+                                onPointerMove={(e) => {
+                                  if (!isDrawingRef.current) return;
+                                  const cvs = drawCanvasRef.current;
+                                  const ctx = cvs?.getContext('2d');
+                                  const prevPt = lastDrawPointRef.current;
+                                  if (!cvs || !ctx || !prevPt) return;
+                                  const rect = cvs.getBoundingClientRect();
+                                  const x = ((e.clientX - rect.left) / rect.width) * cvs.width;
+                                  const y = ((e.clientY - rect.top) / rect.height) * cvs.height;
+                                  ctx.strokeStyle = activeColors[0];
+                                  ctx.shadowColor = activeColors[1];
+                                  ctx.shadowBlur = 8;
+                                  ctx.lineWidth = 3.2;
+                                  ctx.lineCap = 'round';
+                                  ctx.beginPath();
+                                  ctx.moveTo(prevPt.x, prevPt.y);
+                                  ctx.lineTo(x, y);
+                                  ctx.stroke();
+                                  lastDrawPointRef.current = { x, y };
+                                }}
+                                onPointerUp={() => {
+                                  isDrawingRef.current = false;
+                                  lastDrawPointRef.current = null;
+                                }}
+                                onPointerLeave={() => {
+                                  isDrawingRef.current = false;
+                                  lastDrawPointRef.current = null;
+                                }}
+                                className="w-full h-[126px] rounded-xl border border-white/20 bg-black/45 touch-none cursor-crosshair"
+                              />
+                              <div className="flex items-center justify-between gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const cvs = drawCanvasRef.current;
+                                    cvs?.getContext('2d')?.clearRect(0, 0, cvs.width, cvs.height);
+                                  }}
+                                  className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-white/20 cursor-pointer"
+                                >
+                                  Limpiar
+                                </button>
+                                <div className="flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const cvs = drawCanvasRef.current;
+                                      if (!cvs) return;
+                                      setAttachedMediaUrl(cvs.toDataURL('image/png'));
+                                      setDrawer('keys');
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-sky-400 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 cursor-pointer"
+                                  >
+                                    <PenTool className="w-3 h-3" />
+                                    Enviar dibujo
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const cvs = drawCanvasRef.current;
+                                      if (!cvs) return;
+                                      const a = document.createElement('a');
+                                      a.href = cvs.toDataURL('image/png');
+                                      a.download = 'vitrokey-dibujo-neon.png';
+                                      a.click();
+                                    }}
+                                    className="rounded-lg border border-white/20 bg-white/15 px-2.5 py-1 text-[11px] font-medium text-zinc-100 cursor-pointer"
+                                  >
+                                    Exportar PNG
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {emojiTab === 'photos' && (
+                            <div className="flex h-[168px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-white/25 bg-black/30 p-4 text-center">
+                              <ImageIcon className="w-6 h-6 text-sky-300" />
+                              <p className="text-xs text-zinc-200">
+                                Elige una foto de tu celular o galería para adjuntarla al chat.
+                              </p>
+                              <label className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-50 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-zinc-200 cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" />
+                                Subir / elegir foto
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="sr-only"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    const reader = new FileReader();
+                                    reader.onload = () => {
+                                      if (typeof reader.result === 'string') {
+                                        setAttachedMediaUrl(reader.result);
+                                        setDrawer('keys');
+                                      }
+                                    };
+                                    reader.readAsDataURL(file);
+                                  }}
+                                />
+                              </label>
+                            </div>
+                          )}
+
                           <div className="flex items-center justify-between gap-2 pt-1">
                             <button
                               type="button"
                               onClick={() => setDrawer('keys')}
-                              className="h-10 rounded-xl border border-white/18 bg-white/14 px-4 text-xs font-semibold text-zinc-100 hover:bg-white/24 cursor-pointer"
+                              className="h-9 rounded-xl border border-white/18 bg-white/14 px-4 text-xs font-semibold text-zinc-100 hover:bg-white/24 cursor-pointer"
                             >
                               ABC
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                recordTypingPulse('EMOJI_DEL', 9, 3, 2);
-                                setTypedText((prev) => prev.slice(0, -1));
+                              onPointerDown={(e) => {
+                                e.preventDefault();
+                                startBackspaceRepeat(
+                                  { id: 'EMOJI_DEL', label: 'Borrar', value: 'BACKSPACE', kind: 'backspace', gridX: 9, gridY: 3 },
+                                  2
+                                );
                               }}
+                              onPointerUp={stopBackspaceRepeat}
+                              onPointerLeave={stopBackspaceRepeat}
+                              onPointerCancel={stopBackspaceRepeat}
                               aria-label="Borrar"
-                              className="flex h-10 w-14 items-center justify-center rounded-xl border border-white/18 bg-white/14 text-zinc-100 hover:bg-white/24 cursor-pointer"
+                              className="flex h-9 w-14 items-center justify-center rounded-xl border border-white/18 bg-white/14 text-zinc-100 hover:bg-white/24 cursor-pointer"
                             >
                               <Delete className="w-4 h-4" />
                             </button>
@@ -1388,48 +2313,111 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                         </div>
                       ) : drawer === 'clipboard' ? (
                         <div className="space-y-2 pt-1">
-                          <div className="flex items-center justify-between px-1">
+                          <div className="flex items-center justify-between gap-2 px-1">
                             <span
-                              className={`text-xs font-medium ${
+                              className={`text-xs font-medium truncate ${
                                 activeWallpaper.isLight ? 'text-zinc-700' : 'text-zinc-200'
                               }`}
                             >
-                              Portapapeles local (solo en dispositivo)
+                              Portapapeles local (fija textos frecuentes)
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => setDrawer('keys')}
-                              className="text-xs font-semibold text-sky-400 cursor-pointer"
-                            >
-                              Teclas
-                            </button>
-                          </div>
-                          <div className="max-h-[188px] overflow-y-auto space-y-1.5">
-                            {clipboardItems.map((clip, i) => (
+                            <div className="flex items-center gap-2 shrink-0">
                               <button
-                                key={`${clip}-${i}`}
                                 type="button"
                                 onClick={() => {
-                                  recordTypingPulse(`CLIP_${i}`, 5, 1.5, 1);
-                                  setTypedText((prev) =>
-                                    prev.length === 0 || prev.endsWith(' ')
-                                      ? prev + clip
-                                      : `${prev} ${clip}`
-                                  );
-                                  setDrawer('keys');
+                                  const clean = typedText.trim();
+                                  if (!clean) return;
+                                  setClipboardItems((prev) => [
+                                    clean,
+                                    ...prev.filter((i) => i !== clean),
+                                  ]);
                                 }}
-                                style={{ backdropFilter: `blur(${config.glassBlur}px)` }}
-                                className="w-full rounded-xl border border-white/16 bg-white/10 px-3 py-2.5 text-left text-xs text-zinc-100 hover:bg-white/18 transition-colors cursor-pointer truncate"
+                                className="inline-flex items-center gap-1 rounded-md bg-white/12 px-2 py-0.5 text-[11px] font-medium text-zinc-100 hover:bg-white/20 cursor-pointer"
                               >
-                                {clip}
+                                <Plus className="w-3 h-3" />
+                                Guardar
                               </button>
-                            ))}
+                              <button
+                                type="button"
+                                onClick={() => setDrawer('keys')}
+                                className="text-xs font-semibold text-sky-400 cursor-pointer"
+                              >
+                                Teclas
+                              </button>
+                            </div>
+                          </div>
+                          <div className="max-h-[188px] overflow-y-auto space-y-1.5">
+                            {[
+                              ...pinnedClips,
+                              ...clipboardItems.filter((c) => !pinnedClips.includes(c)),
+                            ].map((clip, i) => {
+                              const isPinned = pinnedClips.includes(clip);
+                              return (
+                                <div
+                                  key={`${clip}-${i}`}
+                                  style={{ backdropFilter: `blur(${config.glassBlur}px)` }}
+                                  className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 transition-colors ${
+                                    isPinned
+                                      ? 'border-sky-400/45 bg-sky-400/12'
+                                      : 'border-white/16 bg-white/10'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      recordTypingPulse(`CLIP_${i}`, 5, 1.5, 1);
+                                      insertAtCursor(
+                                        typedText.length === 0 || typedText.endsWith(' ')
+                                          ? clip
+                                          : ` ${clip}`
+                                      );
+                                      setDrawer('keys');
+                                    }}
+                                    className="flex-1 text-left text-xs text-zinc-100 truncate cursor-pointer"
+                                  >
+                                    {clip}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPinnedClips((prev) =>
+                                        prev.includes(clip)
+                                          ? prev.filter((p) => p !== clip)
+                                          : [clip, ...prev]
+                                      )
+                                    }
+                                    aria-label={isPinned ? 'Desfijar' : 'Fijar'}
+                                    className={`p-1 rounded-md cursor-pointer ${
+                                      isPinned
+                                        ? 'text-sky-300'
+                                        : 'text-zinc-400 hover:text-zinc-100'
+                                    }`}
+                                  >
+                                    <Pin className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPinnedClips((prev) => prev.filter((p) => p !== clip));
+                                      setClipboardItems((prev) => prev.filter((p) => p !== clip));
+                                    }}
+                                    aria-label="Eliminar recorte"
+                                    className="p-1 rounded-md text-zinc-400 hover:text-rose-400 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       ) : (
                         /* FLOATING TRANSPARENT IRIDESCENT KEY MATRIX */
                         <div
-                          className={`select-none ${
+                          onPointerMove={handleMatrixPointerMove}
+                          onPointerUp={handleMatrixPointerUp}
+                          onPointerCancel={handleMatrixPointerUp}
+                          className={`select-none touch-none ${
                             config.levitateIdle && config.floatingMode ? 'animate-key-levitate' : ''
                           }`}
                           style={{
@@ -1523,7 +2511,21 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
 
                                   const isOpenLineShape =
                                     config.keyShape === 'l-line' ||
-                                    config.keyShape === 'neon-line';
+                                    config.keyShape === 'neon-line' ||
+                                    config.keyShape === 'laser-edge';
+
+                                  const gradAngle =
+                                    config.gradientDirection === 'horizontal'
+                                      ? '90deg'
+                                      : config.gradientDirection === 'vertical'
+                                      ? '180deg'
+                                      : '140deg';
+                                  const blendBoost =
+                                    config.lightBlendMode === 'intense-neon'
+                                      ? 1.25
+                                      : config.lightBlendMode === 'soft-pastel'
+                                      ? 0.72
+                                      : 1;
 
                                   const keyFillGradient =
                                     config.keyShape === 'wireframe' || isOpenLineShape
@@ -1531,29 +2533,107 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                                           0.14,
                                           baseAlpha * 0.28 + energy * 0.1
                                         )})`
-                                      : config.keyShape === 'neon-glass'
+                                      : config.keyShape === 'plasma-core' ||
+                                        config.keyShape === 'neon-glass' ||
+                                        config.gradientDirection === 'radial'
                                       ? `radial-gradient(circle at 50% 50%, ${hexToRgba(
                                           colorA,
-                                          Math.min(0.45, tintAlpha * 0.9 + 0.12)
+                                          Math.min(
+                                            config.keyShape === 'plasma-core' ? 0.62 : 0.45,
+                                            (tintAlpha * 0.95 + 0.14) * blendBoost
+                                          )
                                         )} 0%, rgba(255,255,255,${Math.min(
-                                          0.12,
-                                          baseAlpha * 0.2
-                                        )}) 72%, ${hexToRgba(colorB, tintAlpha * 0.8)} 100%)`
+                                          0.14,
+                                          baseAlpha * 0.22
+                                        )}) 70%, ${hexToRgba(colorB, tintAlpha * 0.85)} 100%)`
+                                      : config.keyShape === 'aurora-veil'
+                                      ? `linear-gradient(${gradAngle}, ${hexToRgba(
+                                          colorA,
+                                          tintAlpha * 0.85
+                                        )} 0%, ${hexToRgba(
+                                          activeColors[2],
+                                          tintAlpha * 0.72
+                                        )} 50%, ${hexToRgba(colorB, tintAlpha * 0.85)} 100%)`
+                                      : config.keyShape === 'liquid-chrome'
+                                      ? `linear-gradient(160deg, rgba(255,255,255,${Math.min(
+                                          0.55,
+                                          baseAlpha + 0.28
+                                        )}) 0%, ${hexToRgba(
+                                          colorA,
+                                          tintAlpha * 0.78
+                                        )} 46%, rgba(255,255,255,0.22) 52%, ${hexToRgba(
+                                          colorB,
+                                          tintAlpha * 0.92
+                                        )} 100%)`
+                                      : config.keyShape === 'holo-grid'
+                                      ? `repeating-linear-gradient(90deg, ${hexToRgba(
+                                          colorA,
+                                          0.16
+                                        )} 0px, ${hexToRgba(
+                                          colorA,
+                                          0.16
+                                        )} 1px, transparent 1px, transparent 7px), linear-gradient(${gradAngle}, ${hexToRgba(
+                                          colorA,
+                                          tintAlpha
+                                        )}, ${hexToRgba(colorB, tintAlpha * 0.8)})`
+                                      : config.keyShape === 'frosted-ice'
+                                      ? `linear-gradient(${gradAngle}, rgba(255,255,255,${Math.min(
+                                          0.42,
+                                          baseAlpha + 0.22
+                                        )}) 0%, ${hexToRgba(
+                                          colorA,
+                                          tintAlpha * 0.65
+                                        )} 55%, ${hexToRgba(colorB, tintAlpha * 0.75)} 100%)`
+                                      : config.keyShape === 'pure-lumen'
+                                      ? `linear-gradient(${gradAngle}, rgba(255,255,255,${Math.min(
+                                          0.26,
+                                          baseAlpha * 0.6 + 0.08 + energy * 0.14
+                                        )}) 0%, rgba(255,255,255,0.03) 48%, ${hexToRgba(
+                                          colorA,
+                                          Math.min(0.28, tintAlpha * 0.52)
+                                        )} 100%)`
+                                      : config.keyShape === 'arcane-rune'
+                                      ? `radial-gradient(circle at 50% 45%, ${hexToRgba(
+                                          activeColors[1],
+                                          Math.min(0.45, tintAlpha * 0.72 + energy * 0.22)
+                                        )} 0%, ${hexToRgba(
+                                          colorA,
+                                          tintAlpha * 0.45
+                                        )} 56%, rgba(12,6,28,0.18) 100%)`
+                                      : config.keyShape === 'nature-dew'
+                                      ? `radial-gradient(circle at 32% 28%, rgba(255,255,255,${Math.min(
+                                          0.38,
+                                          baseAlpha + 0.2
+                                        )}) 0%, ${hexToRgba(
+                                          colorA,
+                                          tintAlpha * 0.68
+                                        )} 52%, ${hexToRgba(colorB, tintAlpha * 0.55)} 100%)`
+                                      : config.keyShape === 'cosmos-nebula'
+                                      ? `linear-gradient(135deg, ${hexToRgba(
+                                          colorA,
+                                          tintAlpha * 0.75
+                                        )} 0%, rgba(12,10,36,0.22) 48%, ${hexToRgba(
+                                          colorB,
+                                          tintAlpha * 0.85
+                                        )} 100%)`
                                       : config.keyShape === 'mirror'
-                                      ? `linear-gradient(155deg, ${hexToRgba(
+                                      ? `linear-gradient(${gradAngle}, ${hexToRgba(
                                           colorA,
                                           tintAlpha * 1.1
                                         )} 0%, rgba(255,255,255,${
                                           0.18 + config.specularHighlight / 350
                                         }) 48%, ${hexToRgba(colorB, tintAlpha)} 100%)`
-                                      : `linear-gradient(140deg, ${hexToRgba(
+                                      : `linear-gradient(${gradAngle}, ${hexToRgba(
                                           colorA,
-                                          tintAlpha
+                                          Math.min(0.75, tintAlpha * blendBoost)
                                         )} 0%, rgba(255,255,255,${
                                           activeWallpaper.isLight
                                             ? Math.min(0.65, baseAlpha + 0.16)
                                             : Math.min(0.32, baseAlpha * 0.45)
-                                        }) 50%, ${hexToRgba(colorB, tintAlpha * 0.9)} 100%)`;
+                                        }) 50%, ${hexToRgba(
+                                          colorB,
+                                          Math.min(0.7, tintAlpha * 0.9 * blendBoost)
+                                        )} 100%)`;
 
                                   const glyphTextColor = activeWallpaper.isLight
                                     ? 'rgba(15, 23, 42, 0.95)'
@@ -1569,8 +2649,7 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
 
                                   const isLatin =
                                     config.languageId === 'es' ||
-                                    config.languageId === 'en' ||
-                                    config.languageId === 'zh-cn';
+                                    config.languageId === 'en';
                                   const displayLabel =
                                     key.kind === 'char' && !isSymbolMode && isLatin
                                       ? isShift
@@ -1632,6 +2711,8 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                                   const prismClip =
                                     !isEnterKey && config.keyShape === 'prism-hex'
                                       ? 'polygon(14% 0%, 86% 0%, 100% 20%, 100% 80%, 86% 100%, 14% 100%, 0% 80%, 0% 20%)'
+                                      : !isEnterKey && config.keyShape === 'cyber-chamfer'
+                                      ? 'polygon(0% 18%, 16% 0%, 100% 0%, 100% 82%, 84% 100%, 0% 100%)'
                                       : undefined;
 
                                   return (
@@ -1703,15 +2784,34 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                                       )}
 
                                       <button
+                                        ref={(el) => {
+                                          if (el) {
+                                            keyElementsRef.current.set(key.id, { el, key, rowIndex });
+                                          } else {
+                                            keyElementsRef.current.delete(key.id);
+                                          }
+                                        }}
+                                        data-key-id={key.id}
                                         type="button"
                                         onPointerDown={(e) =>
                                           handleKeyPointerDown(e, key, rowIndex)
                                         }
+                                        onPointerMove={(e) => handleKeyPointerMove(e, key)}
                                         onPointerUp={(e) => handleKeyPointerUp(e, key, rowIndex)}
-                                        onPointerLeave={() => {
+                                        onPointerCancel={() => {
+                                          stopBackspaceRepeat();
+                                          backspaceSwipeRef.current = null;
                                           clearLongPress();
-                                          if (pressedPreviewKey?.id === key.id) {
-                                            setPressedPreviewKey(null);
+                                          spaceDragStartXRef.current = null;
+                                          setPressedPreviewKey(null);
+                                        }}
+                                        onPointerLeave={() => {
+                                          if (!glideSessionRef.current?.moved) {
+                                            stopBackspaceRepeat();
+                                            clearLongPress();
+                                            if (pressedPreviewKey?.id === key.id) {
+                                              setPressedPreviewKey(null);
+                                            }
                                           }
                                         }}
                                         aria-label={key.label}
@@ -1719,6 +2819,8 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                                           height: `${keyHeight}px`,
                                           borderRadius: isEnterKey
                                             ? '9999px'
+                                            : config.keyShape === 'pixel-neon'
+                                            ? '3px'
                                             : computedBorderRadius,
                                           clipPath: prismClip,
                                           backdropFilter: `blur(${config.glassBlur}px)`,
@@ -1820,52 +2922,59 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                                           </>
                                         )}
 
-                                        {/* Neon-Line pure top & bottom laser filaments */}
-                                        {!isEnterKey && config.keyShape === 'neon-line' && (
-                                          <>
-                                            <span
-                                              aria-hidden="true"
-                                              className="pointer-events-none absolute top-0 inset-x-1.5"
-                                              style={{
-                                                height: `${Math.max(
-                                                  1.6,
-                                                  config.borderThickness
-                                                )}px`,
-                                                backgroundImage: `linear-gradient(90deg, transparent, ${colorA}, ${colorB}, transparent)`,
-                                                boxShadow: `0 0 10px ${hexToRgba(colorA, 0.85)}`,
-                                                opacity: borderBrightAlpha,
-                                              }}
-                                            />
-                                            <span
-                                              aria-hidden="true"
-                                              className="pointer-events-none absolute bottom-0 inset-x-1.5"
-                                              style={{
-                                                height: `${Math.max(
-                                                  1.6,
-                                                  config.borderThickness
-                                                )}px`,
-                                                backgroundImage: `linear-gradient(90deg, transparent, ${colorB}, ${colorA}, transparent)`,
-                                                boxShadow: `0 0 10px ${hexToRgba(colorB, 0.85)}`,
-                                                opacity: borderBrightAlpha,
-                                              }}
-                                            />
-                                          </>
-                                        )}
+                                        {/* Neon-Line & Laser-Edge top & bottom laser filaments */}
+                                        {!isEnterKey &&
+                                          (config.keyShape === 'neon-line' ||
+                                            config.keyShape === 'laser-edge') && (
+                                            <>
+                                              <span
+                                                aria-hidden="true"
+                                                className="pointer-events-none absolute top-0 inset-x-1"
+                                                style={{
+                                                  height: `${Math.max(
+                                                    config.keyShape === 'laser-edge' ? 2.4 : 1.6,
+                                                    config.borderThickness
+                                                  )}px`,
+                                                  backgroundImage: `linear-gradient(90deg, transparent, ${colorA}, ${colorB}, transparent)`,
+                                                  boxShadow: `0 0 12px ${hexToRgba(colorA, 0.9)}`,
+                                                  opacity: borderBrightAlpha,
+                                                }}
+                                              />
+                                              <span
+                                                aria-hidden="true"
+                                                className="pointer-events-none absolute bottom-0 inset-x-1"
+                                                style={{
+                                                  height: `${Math.max(
+                                                    config.keyShape === 'laser-edge' ? 2.4 : 1.6,
+                                                    config.borderThickness
+                                                  )}px`,
+                                                  backgroundImage: `linear-gradient(90deg, transparent, ${colorB}, ${colorA}, transparent)`,
+                                                  boxShadow: `0 0 12px ${hexToRgba(colorB, 0.9)}`,
+                                                  opacity: borderBrightAlpha,
+                                                }}
+                                              />
+                                            </>
+                                          )}
 
-                                        {/* Double inner ring for neon-ring & neon-glass shapes */}
+                                        {/* Double inner ring for neon-ring, neon-glass & pixel-neon shapes */}
                                         {!isEnterKey &&
                                           (config.keyShape === 'neon-ring' ||
-                                            config.keyShape === 'neon-glass') && (
+                                            config.keyShape === 'neon-glass' ||
+                                            config.keyShape === 'pixel-neon') && (
                                             <span
                                               aria-hidden="true"
                                               className="pointer-events-none absolute inset-[3.5px] border"
                                               style={{
-                                                borderRadius: `calc(${computedBorderRadius} - 3px)`,
+                                                borderRadius:
+                                                  config.keyShape === 'pixel-neon'
+                                                    ? '2px'
+                                                    : `calc(${computedBorderRadius} - 3px)`,
                                                 borderColor:
                                                   config.keyShape === 'neon-glass' ? colorA : colorB,
-                                                opacity: config.keyShape === 'neon-glass' ? 0.75 : 0.55,
+                                                opacity: config.keyShape === 'neon-glass' ? 0.75 : 0.62,
                                                 boxShadow:
-                                                  config.keyShape === 'neon-glass'
+                                                  config.keyShape === 'neon-glass' ||
+                                                  config.keyShape === 'pixel-neon'
                                                     ? `inset 0 0 10px ${hexToRgba(colorA, 0.5)}`
                                                     : undefined,
                                               }}
@@ -1891,11 +3000,14 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                                             />
                                           )}
 
-                                        {key.hint && !isSymbolMode && !config.showNumberRow && (
-                                          <span className="pointer-events-none absolute top-0.5 right-1 text-[8px] opacity-55 font-mono">
-                                            {key.hint}
-                                          </span>
-                                        )}
+                                        {key.hint &&
+                                          !isSymbolMode &&
+                                          config.showNumberHints &&
+                                          (!config.showNumberRow || key.id === 'DOT') && (
+                                            <span className="pointer-events-none absolute top-0.5 right-1 text-[8px] opacity-55 font-mono">
+                                              {key.hint}
+                                            </span>
+                                          )}
 
                                         {isPressed && config.fxTapPop && (
                                           <span
@@ -2196,12 +3308,61 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                         className="studio-slider"
                       />
                     </label>
+                    <label className="block space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-zinc-300">Posición vertical (Lugar)</span>
+                        <span className="font-mono tabular-nums text-zinc-400">
+                          {config.keyboardBottomOffsetPx} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={72}
+                        value={config.keyboardBottomOffsetPx}
+                        onChange={(e) =>
+                          onChangeConfig((c) => ({
+                            ...c,
+                            keyboardBottomOffsetPx: Number(e.target.value),
+                          }))
+                        }
+                        className="studio-slider"
+                      />
+                    </label>
+
+                    <div className="space-y-1.5">
+                      <span className="block text-xs text-zinc-300">Alineación horizontal (Lugar)</span>
+                      <div className="flex items-center gap-1.5">
+                        {(
+                          [
+                            { id: 'left', label: 'Izquierda' },
+                            { id: 'center', label: 'Centro' },
+                            { id: 'right', label: 'Derecha' },
+                          ] as const
+                        ).map((al) => (
+                          <button
+                            key={al.id}
+                            type="button"
+                            onClick={() =>
+                              onChangeConfig((c) => ({ ...c, keyboardAlign: al.id }))
+                            }
+                            className={`flex-1 rounded-lg py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                              config.keyboardAlign === al.id
+                                ? 'bg-zinc-50 text-zinc-950 font-semibold'
+                                : 'bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800'
+                            }`}
+                          >
+                            {al.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
                 <div className="border-t border-white/8 pt-5 space-y-3">
                   <h3 className="font-display text-base font-semibold text-zinc-100">
-                    16 Diseños y geometrías de tecla (Línea en L, Neón y Cristal)
+                    28 Diseños y geometrías de tecla (Magia, Naturaleza, Cosmos y Luz Pura)
                   </h3>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {KEY_SHAPES.map((shape) => {
@@ -2237,7 +3398,7 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
 
                 <div className="border-t border-white/8 pt-5 space-y-3">
                   <h3 className="font-display text-base font-semibold text-zinc-100">
-                    Ergonomía tipo Google (Gboard) y flotación
+                    Ergonomía tipo Google (Gboard) y ocultamiento
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -2295,7 +3456,7 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                           : 'border-white/10 bg-[#111115] text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
-                      Fila de números (1–0)
+                      {config.showNumberRow ? 'Fila de números (visible)' : 'Fila de números (oculta)'}
                     </button>
                     <button
                       type="button"
@@ -2322,6 +3483,80 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                       }`}
                     >
                       Burbuja emergente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeConfig((c) => ({ ...c, autoCapitalize: !c.autoCapitalize }))
+                      }
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        config.autoCapitalize
+                          ? 'border-sky-400/60 bg-sky-400/10 text-sky-300'
+                          : 'border-white/10 bg-[#111115] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Auto-mayúscula
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeConfig((c) => ({
+                          ...c,
+                          doubleSpacePeriod: !c.doubleSpacePeriod,
+                        }))
+                      }
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        config.doubleSpacePeriod
+                          ? 'border-sky-400/60 bg-sky-400/10 text-sky-300'
+                          : 'border-white/10 bg-[#111115] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Doble espacio = punto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeConfig((c) => ({ ...c, glideTyping: !c.glideTyping }))
+                      }
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        config.glideTyping
+                          ? 'border-sky-400/60 bg-sky-400/10 text-sky-300'
+                          : 'border-white/10 bg-[#111115] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Deslizar para escribir (Glide)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeConfig((c) => ({
+                          ...c,
+                          swipeDeleteWords: !c.swipeDeleteWords,
+                        }))
+                      }
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        config.swipeDeleteWords
+                          ? 'border-sky-400/60 bg-sky-400/10 text-sky-300'
+                          : 'border-white/10 bg-[#111115] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Deslizar ⌫ borra palabras
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeConfig((c) => ({
+                          ...c,
+                          showNumberHints: !c.showNumberHints,
+                        }))
+                      }
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                        config.showNumberHints
+                          ? 'border-sky-400/60 bg-sky-400/10 text-sky-300'
+                          : 'border-white/10 bg-[#111115] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Pistas 1-0 al mantener Q-P
                     </button>
                   </div>
 
@@ -2360,7 +3595,7 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="font-display text-base font-semibold text-zinc-100">
-                      16 Paletas neón tornasol y color libre
+                      28 Paletas neón tornasol, magia, cosmos y color libre
                     </h3>
                     <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                       <input
@@ -2506,6 +3741,70 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                   </label>
                 </div>
 
+                <div className="border-t border-white/8 pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <span className="block text-xs font-medium text-zinc-300">
+                      Modo de iluminación
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: 'normal', label: 'Normal' },
+                          { id: 'intense-neon', label: 'Neón Intenso' },
+                          { id: 'soft-pastel', label: 'Pastel Suave' },
+                          { id: 'disco-rgb', label: 'Disco RGB' },
+                        ] as Array<{ id: LightBlendMode; label: string }>
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            onChangeConfig((c) => ({ ...c, lightBlendMode: m.id }))
+                          }
+                          className={`rounded-lg px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                            config.lightBlendMode === m.id
+                              ? 'bg-zinc-50 text-zinc-950 font-semibold'
+                              : 'bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block text-xs font-medium text-zinc-300">
+                      Dirección del degradado
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: 'diagonal', label: 'Diagonal' },
+                          { id: 'horizontal', label: 'Horizontal' },
+                          { id: 'vertical', label: 'Vertical' },
+                          { id: 'radial', label: 'Radial' },
+                        ] as Array<{ id: GradientDirection; label: string }>
+                      ).map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() =>
+                            onChangeConfig((c) => ({ ...c, gradientDirection: d.id }))
+                          }
+                          className={`rounded-lg px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                            config.gradientDirection === d.id
+                              ? 'bg-zinc-50 text-zinc-950 font-semibold'
+                              : 'bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800'
+                          }`}
+                        >
+                          {d.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="border-t border-white/8 pt-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -2642,7 +3941,7 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="font-display text-base font-semibold text-zinc-100">
-                        12 Efectos FX combinables ({activeEffects.length} activos)
+                        24 Efectos y texturas de luz combinables ({activeEffects.length} activos)
                       </h3>
                       <p className="text-xs text-zinc-400">
                         Toca cualquier efecto para encenderlo o apagarlo encima de los demás.
@@ -3140,6 +4439,41 @@ export const PhoneKeyboardLab: React.FC<PhoneKeyboardLabProps> = ({
                           <span className="font-mono text-xs text-zinc-400">
                             {lang.shortLabel}
                           </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="border-t border-white/8 pt-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-display text-sm font-semibold text-zinc-100">
+                      Dialectos de Coreano integrados offline (Seúl · Busan · Jeju)
+                    </h4>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {KOREAN_DIALECTS.map((dial) => {
+                      const active = config.koDialect === dial.id;
+                      return (
+                        <button
+                          key={dial.id}
+                          type="button"
+                          onClick={() =>
+                            onChangeConfig((c) => ({ ...c, languageId: 'ko', koDialect: dial.id }))
+                          }
+                          className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'border-sky-400/70 bg-zinc-900'
+                              : 'border-white/8 bg-[#111115] hover:border-white/20'
+                          }`}
+                        >
+                          <div>
+                            <span className="block text-xs font-semibold text-zinc-100">
+                              {dial.nativeLabel}
+                            </span>
+                            <span className="block text-[10px] text-zinc-400">{dial.name}</span>
+                          </div>
+                          <span className="font-mono text-[10px] text-zinc-400">{dial.badge}</span>
                         </button>
                       );
                     })}

@@ -27,6 +27,26 @@ export const SketchBlueprintSvg: React.FC<SketchBlueprintSvgProps> = ({ sketchId
       secondary: '#34D399',
       label: 'Corte prismático 45° · Matriz multi-ángulo',
     },
+    magia: {
+      primary: '#C084FC',
+      secondary: '#FACC15',
+      label: 'Sigilos arcanos · Halo amatista y oro astral',
+    },
+    'cristal-luz': {
+      primary: '#FFFFFF',
+      secondary: '#BAE6FD',
+      label: 'Vidrio puro 96% · Cáusticas de luz blanca',
+    },
+    naturaleza: {
+      primary: '#34D399',
+      secondary: '#FDE047',
+      label: 'Gota botánica · Esporas y rocío bioluminiscente',
+    },
+    cosmos: {
+      primary: '#818CF8',
+      secondary: '#E879F9',
+      label: 'Polvo estelar · Nebulosa galáctica profunda',
+    },
   };
 
   const palette = accentMap[sketchId];
